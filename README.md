@@ -46,7 +46,7 @@ It is **mandatory** to use a virtual environment (`.venv`) to isolate project de
 
 ### 1.3 Install Dependencies
 
-Since your project uses **`setuptools`** with a **`pyproject.toml`** that references **`requirements.txt`**, install all packages and the project itself in so-called **Editable Mode**.
+Since the project uses **`setuptools`** with a **`pyproject.toml`** that references **`requirements.txt`**, install all packages and the project itself in so-called **Editable Mode**.
 
 Ensure you are in the project root directory (where `pyproject.toml` is located):
 
@@ -54,7 +54,7 @@ Ensure you are in the project root directory (where `pyproject.toml` is located)
 pip install -e .
 ```
 
-This command automatically reads `requirements.txt` and installs all listed packages (e.g., Pandas, Scikit-Learn) into your active environment.
+This command automatically reads `requirements.txt` and installs all listed packages (e.g., Pandas, Scikit-Learn) into the active environment.
 
 ---
 
