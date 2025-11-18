@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "diabetes-prediction"
+version = "0.1.0"
+description = "DSAI project"
+authors = [{name = "Julian Pielmaier"}, {name = "Paul Schauer"}, {name = "Paul Spannbauer"}, {name = "Magnus Buchwald"}]
+requires-python = ">=3.11"
+
+dynamic = ["dependencies"]
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.dynamic]
+dependencies = { file = ["requirements.txt"] }
