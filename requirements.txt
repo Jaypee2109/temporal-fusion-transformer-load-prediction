@@ -1,1 +1,4 @@
 pandas
+holoviews
+scikit-learn
+statsmodels

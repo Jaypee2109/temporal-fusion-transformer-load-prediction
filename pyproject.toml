@@ -3,7 +3,7 @@ requires = ["setuptools"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "diabetes-prediction"
+name = "timeseries-forecasting"
 version = "0.1.0"
 description = "DSAI project"
 authors = [{name = "Julian Pielmaier"}, {name = "Paul Schauer"}, {name = "Paul Spannbauer"}, {name = "Magnus Buchwald"}]
