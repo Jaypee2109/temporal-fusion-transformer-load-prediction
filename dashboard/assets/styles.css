@@ -1,0 +1,96 @@
+/* Links */
+.nav-page-link {
+    color: #ffffff !important;
+    margin-left: 12px;
+    border-radius: 6px;
+    padding: 6px 14px;
+    transition: all 0.2s ease;
+}
+
+/* Aktive Seite */
+.nav-page-link.active {
+    background-color: #424242 !important; /* Bootstrap green */
+    border: 1px solid #ffffff !important; /* dunklerer Rand */
+    color: white !important;
+    font-weight: bold;
+}
+
+body, html {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+}
+
+.page-div{
+    background-color: #000000;
+    color: white !important;
+    height: auto;
+}
+
+.card-1{
+    background-color: #232323;
+    color: white;
+    width: 75%;
+}
+.card-2{
+    background-color: #424242;
+    color: white;
+    height: 15vh;
+}
+
+.nav-border{
+    border: 0;
+    border-top: 1px solid #232323;
+    margin: 0;
+    background-color: #000000;
+}
+
+.navbar-with-border {
+    border-bottom: 1px solid #ffffff; /* Farbe + Dicke der Linie */
+}
+
+.diagramm-tab-left {
+    color:white;
+    border-top-left-radius: 3px;
+    border-top: 3px solid transparent !important;
+    border-left: 0px !important;
+    border-right: 1px #283442 solid !important;
+    border-bottom: 1px #283442 solid !important;
+    background-color: #111111;
+    padding: 12px !important;
+    font-family: "system-ui";
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+}
+.diagramm-tab-right {
+    color:white;
+    border-top-right-radius: 3px;
+    border-top: 3px solid transparent !important;
+    border-right: 0px !important;
+    border-left: 1px #283442 solid !important;
+    border-bottom: 1px #283442 solid !important;
+    background-color: #111111;
+    padding: 12px !important;
+    font-family: "system-ui";
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+}
+.diagramm-tab{
+    color:white;
+    border-top: 3px solid transparent !important;
+    border-left: 0px !important;
+    border-bottom: 1px #283442 solid !important;
+    background-color: #111111;
+    padding: 12px !important;
+    font-family: "system-ui";
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+}
+.selected-diagramm-tab {
+    color: white;
+    background-color: #111111;
+    border-top: 3px solid #636efa !important;
+}
