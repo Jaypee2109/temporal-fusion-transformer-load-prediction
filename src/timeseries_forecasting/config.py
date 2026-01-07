@@ -35,6 +35,6 @@ ETS_SEASONAL_PERIODS = None
 
 # Random Forest feature config
 RF_LAGS = [1, 2, 3, 24, 25, 26]  # previous hours and same hour previous day
-RF_ROLLING_WINDOWS = [3, 24]  # short-term and daily rolling means
+RF_ROLLING_WINDOWS = [8, 24]  # short-term and daily rolling means
 RF_N_ESTIMATORS = 200
 RF_RANDOM_STATE = 42

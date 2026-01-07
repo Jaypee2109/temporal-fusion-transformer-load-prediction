@@ -2,3 +2,5 @@ pandas
 holoviews
 scikit-learn
 statsmodels
+mlflow
+matplotlib

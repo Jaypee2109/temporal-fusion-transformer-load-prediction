@@ -27,3 +27,6 @@ data/processed/*
 # ... except the placeholder file .gitkeep
 !data/raw/.gitkeep
 !data/processed/.gitkeep
+
+# Ignore forecast charts
+mlruns/
