@@ -2,11 +2,15 @@ from pathlib import Path
 import pandas as pd
 import mlflow
 import matplotlib.pyplot as plt
+import random
+import numpy as np
+import time
 
 from timeseries_forecasting.config import (
     RAW_DATA_DIR,
     TEST_SIZE_RATIO,
     FORECAST_HORIZON,
+    RANDOM_STATE,
     ARIMA_ORDER,
     ARIMA_SEASONAL_ORDER,
     ETS_TREND,
@@ -15,19 +19,22 @@ from timeseries_forecasting.config import (
     RF_LAGS,
     RF_ROLLING_WINDOWS,
     RF_N_ESTIMATORS,
-    RF_RANDOM_STATE,
 )
 
 from timeseries_forecasting.utils.data_utils import (
     load_time_series,
-    train_test_split_series,
+    get_file_hash,
 )
-from timeseries_forecasting.features import build_rf_train_test
 from timeseries_forecasting.evaluation.evaluation import evaluate_forecast
 
+from timeseries_forecasting.models.base_model import BaseForecaster
 from timeseries_forecasting.models.arima_model import ArimaForecaster
 from timeseries_forecasting.models.ets_model import ETSForecaster
 from timeseries_forecasting.models.rf_model import RandomForestForecaster
+
+# Set global seeds for "safety"
+np.random.seed(RANDOM_STATE)
+random.seed(RANDOM_STATE)
 
 
 def log_forecast_plot(y_test, y_pred, model_name):
@@ -54,112 +61,92 @@ def log_forecast_plot(y_test, y_pred, model_name):
     Path(plot_path).unlink()
 
 
-def run_arima(train: pd.Series, test: pd.Series):
-    print("\n=== SARIMA ===")
+def run_model(
+    model: BaseForecaster,
+    series: pd.Series,
+    test_size_ratio: float,
+    data_source: str,
+    data_hash: str,
+):
+    """
+    Unified method to run any forecasting model.
+
+    Args:
+        model: An instance of BaseForecaster (ARIMA, ETS, RandomForest, etc.)
+        series: The full time series data
+        test_size_ratio: Ratio of data to use for testing
+        data_source: Name of the data source file
+        data_hash: MD5 hash of the data file
+
+    Returns:
+        tuple: (metrics dict, predictions Series)
+    """
+    model_name = model.get_name()
+    print(f"\n=== {model_name} ===")
 
     # Start MLflow Run
-    with mlflow.start_run(run_name="SARIMA"):
-        # 1. Log Parameters
-        mlflow.log_params(
-            {
-                "model_type": "SARIMA",
-                "order": str(ARIMA_ORDER),
-                "seasonal_order": str(ARIMA_SEASONAL_ORDER),
-                "train_size": len(train),
-                "test_size": len(test),
-            }
+    with mlflow.start_run(run_name=model_name):
+        # 1. Prepare data (model-specific)
+        data = model.prepare_data(series, test_size_ratio)
+
+        # 2. Log Parameters (configuration/inputs)
+        params = model.get_params()
+
+        # Global parameters (reproducibility & data tracking)
+        params["random_state"] = RANDOM_STATE
+        params["test_size_ratio"] = test_size_ratio
+        params["data_source"] = data_source
+        params["data_hash"] = data_hash
+        params["features_used"] = str(data["features_used"])
+
+        # Time series metadata (descriptive strings)
+        params["series_start"] = str(series.index[0])
+        params["series_end"] = str(series.index[-1])
+        params["series_freq"] = (
+            str(series.index.freq) if series.index.freq else "inferred"
         )
+        params["forecast_horizon"] = FORECAST_HORIZON
 
-        arima = ArimaForecaster(order=ARIMA_ORDER, seasonal_order=ARIMA_SEASONAL_ORDER)
-        arima.fit(train_series=train)
+        mlflow.log_params(params)
 
-        forecast_steps = len(test)
-        y_pred = arima.forecast(steps=forecast_steps)
-        y_pred.index = test.index
+        # 2b. Log Metrics (measurements/outputs about data)
+        mlflow.log_metric("train_size", data["train_size"])
+        mlflow.log_metric("test_size", data["test_size"])
+        mlflow.log_metric("series_length", len(series))
 
-        # 2. Log Metrics
-        metrics = evaluate_forecast(test, y_pred)
-        mlflow.log_metrics(
-            {k.lower(): v for k, v in metrics.items()}
-        )  # convert to lowercase (rmse, mae)
+        # Get train data for statistics
+        train_data = data.get("y_train") if "y_train" in data else data.get("train")
 
-        # 3. Log Artifacts (Plot)
-        log_forecast_plot(test, y_pred, "SARIMA")
+        # Training data statistics (for detecting data drift later)
+        mlflow.log_metric("train_mean", float(train_data.mean()))
+        mlflow.log_metric("train_std", float(train_data.std()))
+        mlflow.log_metric("train_min", float(train_data.min()))
+        mlflow.log_metric("train_max", float(train_data.max()))
 
-        print("Metrics:", metrics)
-        return metrics, y_pred
+        # 3. Fit the model (with timing)
+        fit_start = time.time()
+        model.fit(data)
+        fit_duration = time.time() - fit_start
+        mlflow.log_metric("fit_time_seconds", fit_duration)
 
+        # 4. Make predictions (with timing)
+        predict_start = time.time()
+        y_pred = model.predict(data)
+        predict_duration = time.time() - predict_start
+        mlflow.log_metric("predict_time_seconds", predict_duration)
 
-def run_ets(train: pd.Series, test: pd.Series):
-    print("\n=== ETS (Holt-Winters) ===")
+        # 5. Get test data for evaluation
+        y_test = data.get("y_test") if "y_test" in data else data.get("test")
 
-    with mlflow.start_run(run_name="ETS_HoltWinters"):
-        mlflow.log_params(
-            {
-                "model_type": "ETS",
-                "trend": ETS_TREND,
-                "seasonal": str(ETS_SEASONAL),
-                "seasonal_periods": str(ETS_SEASONAL_PERIODS),
-            }
-        )
-
-        ets = ETSForecaster(
-            trend=ETS_TREND,
-            seasonal=ETS_SEASONAL,
-            seasonal_periods=ETS_SEASONAL_PERIODS,
-        )
-        ets.fit(train_series=train)
-
-        forecast_steps = len(test)
-        y_pred = ets.forecast(steps=forecast_steps)
-        y_pred.index = test.index
-
-        metrics = evaluate_forecast(test, y_pred)
-        mlflow.log_metrics({k.lower(): v for k, v in metrics.items()})
-
-        log_forecast_plot(test, y_pred, "ETS")
-
-        print("Metrics:", metrics)
-        return metrics, y_pred
-
-
-def run_random_forest(full_series: pd.Series):
-    print("\n=== Random Forest ===")
-
-    with mlflow.start_run(run_name="RandomForest"):
-
-        X_train, X_test, y_train, y_test = build_rf_train_test(
-            full_series,
-            lags=RF_LAGS,
-            rolling_windows=RF_ROLLING_WINDOWS,
-            test_size_ratio=TEST_SIZE_RATIO,
-        )
-
-        # 1. Log Params (Especially important for Feature Engineering)
-        mlflow.log_params(
-            {
-                "model_type": "RandomForest",
-                "n_estimators": RF_N_ESTIMATORS,
-                "random_state": RF_RANDOM_STATE,
-                "lags": str(RF_LAGS),
-                "rolling_windows": str(RF_ROLLING_WINDOWS),
-                "features_used": str(X_train.columns.tolist()),
-            }
-        )
-
-        rf = RandomForestForecaster(
-            n_estimators=RF_N_ESTIMATORS,
-            random_state=RF_RANDOM_STATE,
-        )
-        rf.fit(X_train, y_train)
-        y_pred = rf.predict(X_test)
-
+        # 6. Evaluate and log metrics
         metrics = evaluate_forecast(y_test, y_pred)
         mlflow.log_metrics({k.lower(): v for k, v in metrics.items()})
 
-        log_forecast_plot(y_test, y_pred, "RandomForest")
+        # 7. Log Artifacts (Plot)
+        log_forecast_plot(y_test, y_pred, model_name)
 
         print("Metrics:", metrics)
+        print(f"Fit time: {fit_duration:.2f}s, Predict time: {predict_duration:.2f}s")
         return metrics, y_pred
 
 
@@ -167,20 +154,38 @@ def main():
     # Set the experiment name once
     mlflow.set_experiment("Load_Forecasting")
 
+    data_path = RAW_DATA_DIR / "node1_with_weather.csv"
+    data_hash = get_file_hash(data_path)
+
     # 1. Load data
     series = load_time_series(
-        RAW_DATA_DIR / "kWh_per_hour_node1.csv",
+        data_path,
         time_col="Date_Time",
         value_col="kWh",
     )
 
-    # 2. Split for Statistical Models
-    train, test = train_test_split_series(series, test_size=TEST_SIZE_RATIO)
+    # 2. Create model instances with their configurations
+    arima_model = ArimaForecaster(
+        order=ARIMA_ORDER, seasonal_order=ARIMA_SEASONAL_ORDER
+    )
 
-    # 3. Run models
-    run_arima(train, test)
-    run_ets(train, test)
-    run_random_forest(series)
+    ets_model = ETSForecaster(
+        trend=ETS_TREND,
+        seasonal=ETS_SEASONAL,
+        seasonal_periods=ETS_SEASONAL_PERIODS,
+    )
+
+    rf_model = RandomForestForecaster(
+        n_estimators=RF_N_ESTIMATORS,
+        random_state=RANDOM_STATE,
+        lags=RF_LAGS,
+        rolling_windows=RF_ROLLING_WINDOWS,
+    )
+
+    # 3. Run all models using the unified run_model method
+    run_model(arima_model, series, TEST_SIZE_RATIO, data_path.name, data_hash)
+    run_model(ets_model, series, TEST_SIZE_RATIO, data_path.name, data_hash)
+    run_model(rf_model, series, TEST_SIZE_RATIO, data_path.name, data_hash)
 
 
 if __name__ == "__main__":

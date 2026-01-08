@@ -110,3 +110,16 @@ def train_test_split_series(
     train = series.iloc[:-test_len]
     test = series.iloc[-test_len:]
     return train, test
+
+
+def get_file_hash(file_path: Path) -> str:
+    """
+    Compute md5 hash of a file for data versioning.
+    """
+    import hashlib
+
+    md5 = hashlib.md5()
+    with open(file_path, "rb") as f:
+        for chunk in iter(lambda: f.read(8192), b""):
+            md5.update(chunk)
+    return md5.hexdigest()

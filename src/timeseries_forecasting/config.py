@@ -18,6 +18,8 @@ def ensure_directories() -> None:
         d.mkdir(parents=True, exist_ok=True)
 
 
+RANDOM_STATE = 42
+
 # how much of the data to use for testing
 TEST_SIZE_RATIO = 0.2  # last 20% of data as test
 
@@ -37,4 +39,3 @@ ETS_SEASONAL_PERIODS = None
 RF_LAGS = [1, 2, 3, 24, 25, 26]  # previous hours and same hour previous day
 RF_ROLLING_WINDOWS = [8, 24]  # short-term and daily rolling means
 RF_N_ESTIMATORS = 200
-RF_RANDOM_STATE = 42
