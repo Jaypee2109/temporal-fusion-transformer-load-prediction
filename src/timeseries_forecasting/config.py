@@ -1,4 +1,5 @@
 from pathlib import Path
+import pandas as pd
 
 
 PACKAGE_ROOT = Path(__file__).resolve().parent
@@ -20,11 +21,15 @@ def ensure_directories() -> None:
 
 RANDOM_STATE = 42
 
+# Global time_idx epoch - MUST remain constant for production consistency
+# All datasets (training, validation, test, production) use this fixed origin
+TIME_IDX_EPOCH = pd.Timestamp("2019-01-01 00:00:00")
+
 # how much of the data to use for testing
 TEST_SIZE_RATIO = 0.2  # last 20% of data as test
 
 # forecasting horizon (how many steps ahead we want to forecast)
-FORECAST_HORIZON = 24  # e.g. next 24 hours
+FORECAST_HORIZON = 72  # e.g. next 72 hours
 
 # SARIMA settings (tweak as needed)
 ARIMA_ORDER = (2, 1, 2)
@@ -39,3 +44,19 @@ ETS_SEASONAL_PERIODS = None
 RF_LAGS = [1, 2, 3, 24, 25, 26]  # previous hours and same hour previous day
 RF_ROLLING_WINDOWS = [8, 24]  # short-term and daily rolling means
 RF_N_ESTIMATORS = 200
+
+# Temporal Fusion Transformer (TFT) settings
+TFT_MAX_ENCODER_LENGTH = 24 * 14  # 14 days of hourly history
+TFT_MAX_PREDICTION_LENGTH = FORECAST_HORIZON  # Use same horizon as other models
+TFT_HIDDEN_SIZE = 32
+TFT_ATTENTION_HEAD_SIZE = 4
+TFT_DROPOUT = 0.1
+TFT_HIDDEN_CONTINUOUS_SIZE = 16
+TFT_LEARNING_RATE = 0.03
+TFT_BATCH_SIZE = 128
+TFT_MAX_EPOCHS = 50
+TFT_PATIENCE = 5  # Early stopping patience
+TFT_USE_LAG_FEATURES = False  # Include lag/rolling features (usually redundant for TFT)
+
+# Combined dataset path (output from data_combine.py)
+COMBINED_DATA_PATH = PROJECT_ROOT / "dashboard" / "data" / "combined_all_nodes.csv"

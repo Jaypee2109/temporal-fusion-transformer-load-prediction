@@ -123,3 +123,130 @@ def get_file_hash(file_path: Path) -> str:
         for chunk in iter(lambda: f.read(8192), b""):
             md5.update(chunk)
     return md5.hexdigest()
+
+
+def load_combined_dataset(path: Union[str, Path]) -> pd.DataFrame:
+    """
+    Load the combined multi-series dataset for TFT training.
+
+    Args:
+        path: Path to combined_all_nodes.csv
+
+    Returns:
+        DataFrame with columns: series_id, ds, time_idx, segment_id, kWh, covariates
+    """
+    path = Path(path)
+    if not path.exists():
+        raise FileNotFoundError(f"Combined dataset not found: {path}")
+
+    df = pd.read_csv(path)
+
+    # Parse datetime
+    df["ds"] = pd.to_datetime(df["ds"], errors="coerce")
+
+    # Ensure required columns exist
+    required_cols = ["series_id", "ds", "time_idx", "kWh"]
+    missing_cols = [c for c in required_cols if c not in df.columns]
+    if missing_cols:
+        raise ValueError(f"Missing required columns: {missing_cols}")
+
+    return df
+
+
+def prepare_production_data(
+    df_prod: pd.DataFrame,
+    series_id_col: str = "series_id",
+    timestamp_col: str = "ds",
+    target_col: str = "kWh",
+) -> pd.DataFrame:
+    """
+    Prepare production data for TFT inference with consistent time_idx calculation.
+
+    This function ensures production data uses the same preprocessing as training data:
+    - Converts timestamps to time_idx using the global TIME_IDX_EPOCH
+    - Creates segment_id for continuous observed spans
+    - Creates group_id for TFT windowing
+
+    Args:
+        df_prod: Raw production DataFrame with at minimum: series_id, ds (timestamp), kWh
+        series_id_col: Name of the series identifier column
+        timestamp_col: Name of the timestamp column
+        target_col: Name of the target variable column
+
+    Returns:
+        Processed DataFrame ready for TFT.predict() with columns:
+        series_id, ds, time_idx, segment_id, group_id, kWh, [covariates]
+
+    Example:
+        >>> # Load production data from API/database
+        >>> df_live = pd.DataFrame({
+        ...     'series_id': ['node1_with_weather', 'node1_with_weather'],
+        ...     'ds': ['2026-01-14 10:00:00', '2026-01-14 11:00:00'],
+        ...     'kWh': [120.5, 125.3],
+        ...     'temperature_2m (°C)': [15.2, 16.1],
+        ... })
+        >>> df_prepared = prepare_production_data(df_live)
+        >>> # df_prepared now has time_idx, segment_id, group_id for TFT
+    """
+    import numpy as np
+    from timeseries_forecasting.config import TIME_IDX_EPOCH
+
+    df = df_prod.copy()
+
+    # Rename columns to standard names if different
+    if series_id_col != "series_id":
+        df = df.rename(columns={series_id_col: "series_id"})
+    if timestamp_col != "ds":
+        df = df.rename(columns={timestamp_col: "ds"})
+    if target_col != "kWh":
+        df = df.rename(columns={target_col: "kWh"})
+
+    # Parse datetime
+    df["ds"] = pd.to_datetime(df["ds"], errors="coerce")
+
+    # Drop rows with invalid timestamps
+    if df["ds"].isna().any():
+        n_invalid = df["ds"].isna().sum()
+        print(f"Warning: Dropping {n_invalid} rows with invalid timestamps")
+        df = df.dropna(subset=["ds"])
+
+    # Create time_idx using the SAME epoch as training data
+    df["time_idx"] = ((df["ds"] - TIME_IDX_EPOCH) / pd.Timedelta(hours=1)).astype(int)
+
+    # Sort by series and time
+    df = df.sort_values(["series_id", "ds"]).reset_index(drop=True)
+
+    # Create segment_id for continuous observed spans (per series)
+    df["segment_id"] = pd.NA
+
+    for series_id in df["series_id"].unique():
+        mask = df["series_id"] == series_id
+        series_data = df[mask].copy()
+
+        # Identify continuous non-NaN spans
+        observed = series_data["kWh"].notna()
+        starts = observed & ~observed.shift(1, fill_value=False)
+        seg_num = starts.cumsum()
+
+        # Assign segment_id only to observed rows
+        df.loc[mask, "segment_id"] = np.where(observed, seg_num.astype(int), np.nan)
+
+    # Create group_id (series_id + segment_id)
+    # This is required by TFT to prevent windows from crossing gaps
+    df_with_segments = df.dropna(subset=["segment_id"]).copy()
+    df_with_segments["segment_id"] = df_with_segments["segment_id"].astype(int)
+    df_with_segments["group_id"] = (
+        df_with_segments["series_id"].astype(str)
+        + "_"
+        + df_with_segments["segment_id"].astype(str)
+    )
+
+    # Merge back to preserve original rows
+    df = df.drop(columns=["segment_id"], errors="ignore")
+    df = df.merge(
+        df_with_segments[["series_id", "ds", "segment_id", "group_id"]],
+        on=["series_id", "ds"],
+        how="left"
+    )
+
+    return df

@@ -1,0 +1,316 @@
+{
+  "files": {
+    "node1_with_weather": {
+      "rows_after_reindex": 24504,
+      "ds_min": "2019-01-08 01:00:00",
+      "ds_max": "2021-10-25 00:00:00",
+      "missing_kWh_rows": 840,
+      "missing_blocks_count": 5,
+      "missing_blocks_examples": [
+        {
+          "start": "2019-03-25 01:00:00",
+          "end": "2019-04-01",
+          "hours": 168
+        },
+        {
+          "start": "2019-10-25 01:00:00",
+          "end": "2019-11-01",
+          "hours": 168
+        },
+        {
+          "start": "2020-03-25 01:00:00",
+          "end": "2020-04-01",
+          "hours": 168
+        },
+        {
+          "start": "2020-10-25 01:00:00",
+          "end": "2020-11-01",
+          "hours": 168
+        },
+        {
+          "start": "2021-03-25 01:00:00",
+          "end": "2021-04-01",
+          "hours": 168
+        }
+      ],
+      "outlier_threshold": 500.0,
+      "outliers_replaced_count": 0,
+      "engineered_mode": "recompute",
+      "fill_weather": "none",
+      "segment_count": 6,
+      "segment_examples": [
+        {
+          "segment_id": 1,
+          "start": "2019-01-08 01:00:00",
+          "end": "2019-03-25",
+          "hours": 1824
+        },
+        {
+          "segment_id": 2,
+          "start": "2019-04-01 01:00:00",
+          "end": "2019-10-25",
+          "hours": 4968
+        },
+        {
+          "segment_id": 3,
+          "start": "2019-11-01 01:00:00",
+          "end": "2020-03-25",
+          "hours": 3480
+        },
+        {
+          "segment_id": 4,
+          "start": "2020-04-01 01:00:00",
+          "end": "2020-10-25",
+          "hours": 4968
+        },
+        {
+          "segment_id": 5,
+          "start": "2020-11-01 01:00:00",
+          "end": "2021-03-25",
+          "hours": 3456
+        },
+        {
+          "segment_id": 6,
+          "start": "2021-04-01 01:00:00",
+          "end": "2021-10-25",
+          "hours": 4968
+        }
+      ]
+    },
+    "node2_with_weather": {
+      "rows_after_reindex": 24504,
+      "ds_min": "2019-01-08 01:00:00",
+      "ds_max": "2021-10-25 00:00:00",
+      "missing_kWh_rows": 840,
+      "missing_blocks_count": 5,
+      "missing_blocks_examples": [
+        {
+          "start": "2019-03-25 01:00:00",
+          "end": "2019-04-01",
+          "hours": 168
+        },
+        {
+          "start": "2019-10-25 01:00:00",
+          "end": "2019-11-01",
+          "hours": 168
+        },
+        {
+          "start": "2020-03-25 01:00:00",
+          "end": "2020-04-01",
+          "hours": 168
+        },
+        {
+          "start": "2020-10-25 01:00:00",
+          "end": "2020-11-01",
+          "hours": 168
+        },
+        {
+          "start": "2021-03-25 01:00:00",
+          "end": "2021-04-01",
+          "hours": 168
+        }
+      ],
+      "outlier_threshold": 500.0,
+      "outliers_replaced_count": 0,
+      "engineered_mode": "recompute",
+      "fill_weather": "none",
+      "segment_count": 6,
+      "segment_examples": [
+        {
+          "segment_id": 1,
+          "start": "2019-01-08 01:00:00",
+          "end": "2019-03-25",
+          "hours": 1824
+        },
+        {
+          "segment_id": 2,
+          "start": "2019-04-01 01:00:00",
+          "end": "2019-10-25",
+          "hours": 4968
+        },
+        {
+          "segment_id": 3,
+          "start": "2019-11-01 01:00:00",
+          "end": "2020-03-25",
+          "hours": 3480
+        },
+        {
+          "segment_id": 4,
+          "start": "2020-04-01 01:00:00",
+          "end": "2020-10-25",
+          "hours": 4968
+        },
+        {
+          "segment_id": 5,
+          "start": "2020-11-01 01:00:00",
+          "end": "2021-03-25",
+          "hours": 3456
+        },
+        {
+          "segment_id": 6,
+          "start": "2021-04-01 01:00:00",
+          "end": "2021-10-25",
+          "hours": 4968
+        }
+      ]
+    },
+    "node3_with_weather": {
+      "rows_after_reindex": 24504,
+      "ds_min": "2019-01-08 01:00:00",
+      "ds_max": "2021-10-25 00:00:00",
+      "missing_kWh_rows": 871,
+      "missing_blocks_count": 14,
+      "missing_blocks_examples": [
+        {
+          "start": "2019-03-20 16:00:00",
+          "end": "2019-03-20 17:00:00",
+          "hours": 2
+        },
+        {
+          "start": "2019-03-20 22:00:00",
+          "end": "2019-03-20 23:00:00",
+          "hours": 2
+        },
+        {
+          "start": "2019-03-25 01:00:00",
+          "end": "2019-04-01 00:00:00",
+          "hours": 168
+        },
+        {
+          "start": "2019-10-25 01:00:00",
+          "end": "2019-11-01 00:00:00",
+          "hours": 168
+        },
+        {
+          "start": "2020-02-14 07:00:00",
+          "end": "2020-02-14 07:00:00",
+          "hours": 1
+        },
+        {
+          "start": "2020-02-14 16:00:00",
+          "end": "2020-02-14 16:00:00",
+          "hours": 1
+        },
+        {
+          "start": "2020-03-24 10:00:00",
+          "end": "2020-03-24 10:00:00",
+          "hours": 1
+        },
+        {
+          "start": "2020-03-25 01:00:00",
+          "end": "2020-04-01 00:00:00",
+          "hours": 168
+        },
+        {
+          "start": "2020-04-19 14:00:00",
+          "end": "2020-04-19 14:00:00",
+          "hours": 1
+        },
+        {
+          "start": "2020-04-24 07:00:00",
+          "end": "2020-04-24 17:00:00",
+          "hours": 11
+        }
+      ],
+      "outlier_threshold": 500.0,
+      "outliers_replaced_count": 31,
+      "engineered_mode": "recompute",
+      "fill_weather": "none",
+      "segment_count": 15,
+      "segment_examples": [
+        {
+          "segment_id": 1,
+          "start": "2019-01-08 01:00:00",
+          "end": "2019-03-20 15:00:00",
+          "hours": 1719
+        },
+        {
+          "segment_id": 2,
+          "start": "2019-03-20 18:00:00",
+          "end": "2019-03-20 21:00:00",
+          "hours": 4
+        },
+        {
+          "segment_id": 3,
+          "start": "2019-03-21 00:00:00",
+          "end": "2019-03-25 00:00:00",
+          "hours": 97
+        },
+        {
+          "segment_id": 4,
+          "start": "2019-04-01 01:00:00",
+          "end": "2019-10-25 00:00:00",
+          "hours": 4968
+        },
+        {
+          "segment_id": 5,
+          "start": "2019-11-01 01:00:00",
+          "end": "2020-02-14 06:00:00",
+          "hours": 2526
+        },
+        {
+          "segment_id": 6,
+          "start": "2020-02-14 08:00:00",
+          "end": "2020-02-14 15:00:00",
+          "hours": 8
+        },
+        {
+          "segment_id": 7,
+          "start": "2020-02-14 17:00:00",
+          "end": "2020-03-24 09:00:00",
+          "hours": 929
+        },
+        {
+          "segment_id": 8,
+          "start": "2020-03-24 11:00:00",
+          "end": "2020-03-25 00:00:00",
+          "hours": 14
+        },
+        {
+          "segment_id": 9,
+          "start": "2020-04-01 01:00:00",
+          "end": "2020-04-19 13:00:00",
+          "hours": 445
+        },
+        {
+          "segment_id": 10,
+          "start": "2020-04-19 15:00:00",
+          "end": "2020-04-24 06:00:00",
+          "hours": 112
+        }
+      ]
+    }
+  },
+  "global": {
+    "total_rows": 73512,
+    "series_ids": [
+      "node1_with_weather",
+      "node2_with_weather",
+      "node3_with_weather"
+    ],
+    "columns": [
+      "series_id",
+      "ds",
+      "time_idx",
+      "segment_id",
+      "kWh",
+      "Wochentag",
+      "Tag_Typ",
+      "temperature_2m (°C)",
+      "cloud_cover (%)",
+      "wind_speed_100m (km/h)",
+      "Wetter",
+      "lag_1h",
+      "lag_24h",
+      "lag_168h",
+      "roll_mean_3h",
+      "roll_mean_6h",
+      "roll_mean_24h",
+      "roll_mean_168h"
+    ],
+    "total_missing_kWh_rows": 2551,
+    "engineered_mode": "recompute",
+    "fill_weather": "none",
+    "outlier_threshold": 500.0
+  }
+}

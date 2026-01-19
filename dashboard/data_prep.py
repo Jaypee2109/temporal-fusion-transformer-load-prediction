@@ -1,12 +1,16 @@
 import pandas as pd
-import holidays   # pip install holidays
+import holidays  # pip install holidays
 import datetime as dt
+from pathlib import Path
+
+# Get the script directory for relative paths
+SCRIPT_DIR = Path(__file__).resolve().parent
 
 # -------------------------------------
 # Dateien laden
 # -------------------------------------
-df_power = pd.read_csv("./data/kWh_per_hour_node3_clean.csv")
-df_weather = pd.read_csv("./wetterdaten_haßfurt.csv")
+df_power = pd.read_csv(SCRIPT_DIR / "data" / "kWh_per_hour_node3.csv")
+df_weather = pd.read_csv(SCRIPT_DIR / "data" / "wetterdaten_haßfurt.csv")
 
 # Datetime Spalten vereinheitlichen
 df_power["Date_Time"] = pd.to_datetime(df_power["Date_Time"])
@@ -19,26 +23,21 @@ df_weather = df_weather.sort_values("date_time")
 # -------------------------------------
 # Datensätze mergen → nur gemeinsame Zeitpunkte
 # -------------------------------------
-df = df_power.merge(
-    df_weather,
-    left_on="Date_Time",
-    right_on="date_time",
-    how="inner"
-)
+df = df_power.merge(df_weather, left_on="Date_Time", right_on="date_time", how="inner")
 
 # -------------------------------------
 # LAG-Spalten (verschobene Verbrauchswerte)
 # -------------------------------------
-df["lag_1h"]   = df["kWh"].shift(1)
-df["lag_24h"]  = df["kWh"].shift(24)
+df["lag_1h"] = df["kWh"].shift(1)
+df["lag_24h"] = df["kWh"].shift(24)
 df["lag_168h"] = df["kWh"].shift(168)
 
 # -------------------------------------
 # Rolling Means (gleitende Durchschnitte)
 # -------------------------------------
-df["roll_mean_3h"]   = df["kWh"].rolling(window=3).mean().round(3)
-df["roll_mean_6h"]   = df["kWh"].rolling(window=6).mean().round(3)
-df["roll_mean_24h"]  = df["kWh"].rolling(window=24).mean().round(3)
+df["roll_mean_3h"] = df["kWh"].rolling(window=3).mean().round(3)
+df["roll_mean_6h"] = df["kWh"].rolling(window=6).mean().round(3)
+df["roll_mean_24h"] = df["kWh"].rolling(window=24).mean().round(3)
 df["roll_mean_168h"] = df["kWh"].rolling(window=168).mean().round(3)
 
 # -------------------------------------
@@ -75,6 +74,7 @@ preholiday_dates = {d - dt.timedelta(days=1) for d in holiday_dates}
 df["is_holiday"] = df["Datum"].isin(holiday_dates)
 df["is_preholiday"] = df["Datum"].isin(preholiday_dates)
 
+
 def tagtyp(row):
     if row["is_holiday"]:
         return 3
@@ -83,6 +83,7 @@ def tagtyp(row):
     if row["Date_Time"].weekday() >= 5:  # Samstag(5) Sonntag(6)
         return 1
     return 0
+
 
 df["Tag_Typ"] = df.apply(tagtyp, axis=1)
 
@@ -101,6 +102,7 @@ def weather_label(row):
     else:
         return 0
 
+
 df["Wetter"] = df.apply(weather_label, axis=1)
 
 # -------------------------------------
@@ -110,14 +112,19 @@ df_final = df[
     [
         "Date_Time",
         "kWh",
-        "lag_1h", "lag_24h", "lag_168h",
-        "roll_mean_3h", "roll_mean_6h", "roll_mean_24h", "roll_mean_168h",
+        "lag_1h",
+        "lag_24h",
+        "lag_168h",
+        "roll_mean_3h",
+        "roll_mean_6h",
+        "roll_mean_24h",
+        "roll_mean_168h",
         "Wochentag",
         "Tag_Typ",
         "temperature_2m (°C)",
         "cloud_cover (%)",
         "wind_speed_100m (km/h)",
-        "Wetter"
+        "Wetter",
     ]
 ]
 
@@ -130,6 +137,6 @@ df_final = df_final.dropna()
 # -------------------------------------
 # speichern
 # -------------------------------------
-df_final.to_csv("./data/node3_with_weather.csv", index=False)
+df_final.to_csv(SCRIPT_DIR / "data" / "node3_with_weather.csv", index=False)
 
 print("Fertig! Datensatz erstellt.")

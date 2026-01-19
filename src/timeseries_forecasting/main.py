@@ -7,7 +7,7 @@ import numpy as np
 import time
 
 from timeseries_forecasting.config import (
-    RAW_DATA_DIR,
+    PROCESSED_DATA_DIR,
     TEST_SIZE_RATIO,
     FORECAST_HORIZON,
     RANDOM_STATE,
@@ -19,11 +19,24 @@ from timeseries_forecasting.config import (
     RF_LAGS,
     RF_ROLLING_WINDOWS,
     RF_N_ESTIMATORS,
+    TFT_MAX_ENCODER_LENGTH,
+    TFT_MAX_PREDICTION_LENGTH,
+    TFT_HIDDEN_SIZE,
+    TFT_ATTENTION_HEAD_SIZE,
+    TFT_DROPOUT,
+    TFT_HIDDEN_CONTINUOUS_SIZE,
+    TFT_LEARNING_RATE,
+    TFT_BATCH_SIZE,
+    TFT_MAX_EPOCHS,
+    TFT_PATIENCE,
+    TFT_USE_LAG_FEATURES,
+    COMBINED_DATA_PATH,
 )
 
 from timeseries_forecasting.utils.data_utils import (
     load_time_series,
     get_file_hash,
+    load_combined_dataset,
 )
 from timeseries_forecasting.evaluation.evaluation import evaluate_forecast
 
@@ -31,6 +44,7 @@ from timeseries_forecasting.models.base_model import BaseForecaster
 from timeseries_forecasting.models.arima_model import ArimaForecaster
 from timeseries_forecasting.models.ets_model import ETSForecaster
 from timeseries_forecasting.models.rf_model import RandomForestForecaster
+from timeseries_forecasting.models.tft_model import TFTForecaster
 
 # Set global seeds for "safety"
 np.random.seed(RANDOM_STATE)
@@ -150,11 +164,248 @@ def run_model(
         return metrics, y_pred
 
 
+def run_global_model(
+    model: TFTForecaster,
+    df: pd.DataFrame,
+    test_size_ratio: float,
+    data_source: str,
+    data_hash: str,
+    series_ids: list,
+):
+    """
+    Run a global multi-series model (like TFT) that trains once across all series
+    and evaluates per series.
+
+    Args:
+        model: TFT model instance
+        df: Combined DataFrame with all series
+        test_size_ratio: Test split ratio
+        data_source: Data source name
+        data_hash: Data hash for versioning
+        series_ids: List of series to evaluate individually
+
+    Returns:
+        Dictionary mapping series_id to (metrics, predictions)
+    """
+    model_name = model.get_name()
+    print(f"\n=== {model_name} (Global Multi-Series) ===")
+
+    results = {}
+
+    # Single MLflow run for global training
+    with mlflow.start_run(run_name=f"{model_name}_Global"):
+        # 1. Prepare data (all series together)
+        print("Preparing multi-series data...")
+        data = model.prepare_data(df, test_size_ratio)
+        full_data = data["data"]
+
+        # 2. Log Parameters
+        params = model.get_params()
+        params["random_state"] = RANDOM_STATE
+        params["test_size_ratio"] = test_size_ratio
+        params["data_source"] = data_source
+        params["data_hash"] = data_hash
+        params["num_series"] = data["unique_series"]
+        params["num_groups"] = data["unique_groups"]
+        params["forecast_horizon"] = model.max_prediction_length
+
+        # Data statistics (matching baseline format)
+        params["series_ids"] = str(series_ids)
+        params["series_start"] = str(full_data["ds"].min())
+        params["series_end"] = str(full_data["ds"].max())
+        params["series_freq"] = "H"  # Hourly data
+        params["reference_start"] = str(
+            data["reference_start"]
+        )  # For production time_idx
+
+        # Features used (covariates)
+        covariate_cols = [
+            c
+            for c in full_data.columns
+            if c not in ["series_id", "ds", "time_idx", "segment_id", "group_id", "kWh"]
+        ]
+        params["features_used"] = str(covariate_cols)
+
+        mlflow.log_params(params)
+
+        # Log data metrics (matching baseline format)
+        mlflow.log_metric("total_rows", data["total_rows"])
+        mlflow.log_metric("unique_series", data["unique_series"])
+        mlflow.log_metric("unique_groups", data["unique_groups"])
+
+        # Split info metrics
+        val_cutoff_idx = data["val_cutoff_idx"]
+        test_cutoff_idx = data["test_cutoff_idx"]
+        train_data = full_data[full_data["time_idx"] <= val_cutoff_idx]
+        val_data = full_data[
+            (full_data["time_idx"] > val_cutoff_idx)
+            & (full_data["time_idx"] < test_cutoff_idx)
+        ]
+        test_data = full_data[full_data["time_idx"] >= test_cutoff_idx]
+
+        mlflow.log_metric("train_size", len(train_data))
+        mlflow.log_metric("val_size", len(val_data))
+        mlflow.log_metric("test_size", len(test_data))
+        mlflow.log_metric("val_cutoff_idx", val_cutoff_idx)
+        mlflow.log_metric("test_cutoff_idx", test_cutoff_idx)
+
+        # Training data statistics (for drift detection)
+        train_target = train_data["kWh"].dropna()
+        mlflow.log_metric("train_mean", float(train_target.mean()))
+        mlflow.log_metric("train_std", float(train_target.std()))
+        mlflow.log_metric("train_min", float(train_target.min()))
+        mlflow.log_metric("train_max", float(train_target.max()))
+
+        # 3. Train global model (with timing)
+        print("Training global TFT model...")
+        fit_start = time.time()
+        model.fit(data)
+        fit_duration = time.time() - fit_start
+        mlflow.log_metric("fit_time_seconds", fit_duration)
+        print(f"Training completed in {fit_duration:.2f}s")
+
+        # 3b. Log TFT-specific training metrics
+        if model.trainer is not None:
+            # Epochs trained
+            epochs_trained = model.trainer.current_epoch
+            mlflow.log_metric("epochs_trained", epochs_trained)
+            mlflow.log_metric("max_epochs", model.max_epochs)
+
+            # Early stopping info
+            early_stopped = epochs_trained < model.max_epochs - 1
+            mlflow.log_param("early_stopped", early_stopped)
+
+            # Best model checkpoint info
+            if model.best_model_path:
+                mlflow.log_param("best_model_path", model.best_model_path)
+                # Log model checkpoint as artifact
+                mlflow.log_artifact(model.best_model_path, artifact_path="model")
+
+            # Training/validation loss from callback logs
+            if hasattr(model.trainer, "callback_metrics"):
+                callback_metrics = model.trainer.callback_metrics
+                if "val_loss" in callback_metrics:
+                    mlflow.log_metric(
+                        "best_val_loss", float(callback_metrics["val_loss"])
+                    )
+                if "train_loss" in callback_metrics:
+                    mlflow.log_metric(
+                        "final_train_loss", float(callback_metrics["train_loss"])
+                    )
+
+        # 3c. Save full model for production inference
+        # This includes the training dataset (needed for from_dataset) and model weights
+        import pickle
+        import tempfile
+        import os
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            # Save training dataset (required for TimeSeriesDataSet.from_dataset)
+            # This contains encoders fitted on training data only
+            dataset_path = os.path.join(tmpdir, "training_dataset.pkl")
+            with open(dataset_path, "wb") as f:
+                pickle.dump(model.training_dataset, f)
+            mlflow.log_artifact(dataset_path, artifact_path="model")
+
+            # Save model config for easy reconstruction
+            config = {
+                "params": model.get_params(),
+                "best_model_path": model.best_model_path,
+                "reference_start": model.reference_start,  # For production time_idx
+            }
+            config_path = os.path.join(tmpdir, "model_config.pkl")
+            with open(config_path, "wb") as f:
+                pickle.dump(config, f)
+            mlflow.log_artifact(config_path, artifact_path="model")
+
+        print("Model artifacts saved to MLflow")
+
+        # 4. Evaluate per series
+        print("\nEvaluating per series...")
+        for series_id in series_ids:
+            print(f"  Evaluating {series_id}...")
+
+            # Nested run for each series evaluation
+            with mlflow.start_run(run_name=f"{model_name}_{series_id}", nested=True):
+                # Predict for this series
+                predict_start = time.time()
+                y_pred = model.predict(data, series_id=series_id)
+                predict_duration = time.time() - predict_start
+                mlflow.log_metric("predict_time_seconds", predict_duration)
+
+                # Get actual test values for this series
+                full_data = data["data"]
+                test_cutoff_idx = data["test_cutoff_idx"]
+                test_data = full_data[full_data["time_idx"] >= test_cutoff_idx]
+                series_test = test_data[test_data["series_id"] == series_id]
+
+                if len(series_test) == 0 or len(y_pred) == 0:
+                    print(f"    Warning: No test data or predictions for {series_id}")
+                    continue
+
+                # Align predictions with test data
+                y_test = series_test.set_index("ds")["kWh"]
+
+                # Only evaluate on overlapping timestamps
+                common_idx = y_test.index.intersection(y_pred.index)
+                if len(common_idx) == 0:
+                    print(f"    Warning: No overlapping timestamps for {series_id}")
+                    continue
+
+                y_test_aligned = y_test.loc[common_idx]
+                y_pred_aligned = y_pred.loc[common_idx]
+
+                # Evaluate
+                metrics = evaluate_forecast(y_test_aligned, y_pred_aligned)
+                mlflow.log_metrics({k.lower(): v for k, v in metrics.items()})
+
+                # Log series-specific parameters
+                mlflow.log_param("series_id", series_id)
+                mlflow.log_param("model_type", model_name)
+                mlflow.log_metric("test_samples", len(y_test_aligned))
+
+                # Plot
+                log_forecast_plot(
+                    y_test_aligned, y_pred_aligned, f"{model_name}_{series_id}"
+                )
+
+                print(f"    {series_id} Metrics:", metrics)
+                results[series_id] = (metrics, y_pred_aligned)
+
+        # 5. Log aggregate metrics across all series
+        if results:
+            all_mae = [m["MAE"] for m, _ in results.values() if not np.isnan(m["MAE"])]
+            all_rmse = [
+                m["RMSE"] for m, _ in results.values() if not np.isnan(m["RMSE"])
+            ]
+            all_mape = [
+                m["MAPE"] for m, _ in results.values() if not np.isnan(m["MAPE"])
+            ]
+
+            if all_mae:
+                mlflow.log_metric("aggregate_mae_mean", float(np.mean(all_mae)))
+                mlflow.log_metric("aggregate_mae_std", float(np.std(all_mae)))
+            if all_rmse:
+                mlflow.log_metric("aggregate_rmse_mean", float(np.mean(all_rmse)))
+                mlflow.log_metric("aggregate_rmse_std", float(np.std(all_rmse)))
+            if all_mape:
+                mlflow.log_metric("aggregate_mape_mean", float(np.mean(all_mape)))
+                mlflow.log_metric("aggregate_mape_std", float(np.std(all_mape)))
+
+            # Total predictions made
+            total_predictions = sum(len(preds) for _, preds in results.values())
+            mlflow.log_metric("total_predictions", total_predictions)
+
+        print(f"\nGlobal training time: {fit_duration:.2f}s")
+
+    return results
+
+
 def main():
     # Set the experiment name once
     mlflow.set_experiment("Load_Forecasting")
 
-    data_path = RAW_DATA_DIR / "node1_with_weather.csv"
+    data_path = PROCESSED_DATA_DIR / "node1_with_weather.csv"
     data_hash = get_file_hash(data_path)
 
     # 1. Load data
@@ -182,10 +433,64 @@ def main():
         rolling_windows=RF_ROLLING_WINDOWS,
     )
 
-    # 3. Run all models using the unified run_model method
+    # 3. Run traditional models (per-series)
+    # Uncomment to run ARIMA, ETS, RF models:
     run_model(arima_model, series, TEST_SIZE_RATIO, data_path.name, data_hash)
     run_model(ets_model, series, TEST_SIZE_RATIO, data_path.name, data_hash)
     run_model(rf_model, series, TEST_SIZE_RATIO, data_path.name, data_hash)
+
+    # 4. Run TFT (global multi-series model)
+    if COMBINED_DATA_PATH.exists():
+        print("\n" + "=" * 80)
+        print("Running TFT (Temporal Fusion Transformer) - Global Multi-Series Model")
+        print("=" * 80)
+
+        # Load combined dataset
+        combined_df = load_combined_dataset(COMBINED_DATA_PATH)
+        combined_hash = get_file_hash(COMBINED_DATA_PATH)
+
+        # Get unique series IDs
+        series_ids = sorted(combined_df["series_id"].unique())
+        print(f"Found {len(series_ids)} series: {series_ids}")
+
+        # Create TFT model
+        tft_model = TFTForecaster(
+            max_encoder_length=TFT_MAX_ENCODER_LENGTH,
+            max_prediction_length=TFT_MAX_PREDICTION_LENGTH,
+            hidden_size=TFT_HIDDEN_SIZE,
+            attention_head_size=TFT_ATTENTION_HEAD_SIZE,
+            dropout=TFT_DROPOUT,
+            hidden_continuous_size=TFT_HIDDEN_CONTINUOUS_SIZE,
+            learning_rate=TFT_LEARNING_RATE,
+            batch_size=TFT_BATCH_SIZE,
+            max_epochs=TFT_MAX_EPOCHS,
+            patience=TFT_PATIENCE,
+            random_state=RANDOM_STATE,
+            use_lag_features=TFT_USE_LAG_FEATURES,
+        )
+
+        # Train and evaluate
+        tft_results = run_global_model(
+            model=tft_model,
+            df=combined_df,
+            test_size_ratio=TEST_SIZE_RATIO,
+            data_source=COMBINED_DATA_PATH.name,
+            data_hash=combined_hash,
+            series_ids=series_ids,
+        )
+
+        print("\n" + "=" * 80)
+        print("TFT Results Summary:")
+        print("=" * 80)
+        for series_id, (metrics, _) in tft_results.items():
+            print(
+                f"{series_id}: MAE={metrics.get('MAE', 0):.2f}, "
+                f"RMSE={metrics.get('RMSE', 0):.2f}, "
+                f"MAPE={metrics.get('MAPE', 0):.2f}%"
+            )
+    else:
+        print(f"\nWarning: Combined dataset not found at {COMBINED_DATA_PATH}")
+        print("Skipping TFT model. Run dashboard/data_combine.py first.")
 
 
 if __name__ == "__main__":

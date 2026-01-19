@@ -1,0 +1,1091 @@
+attention_head_size: 4
+categorical_groups: {}
+causal_attention: true
+dataset_parameters:
+  add_encoder_length: true
+  add_relative_time_idx: true
+  add_target_scales: true
+  allow_missing_timesteps: false
+  categorical_encoders:
+    Tag_Typ: !!python/object:pytorch_forecasting.data.encoders.NaNLabelEncoder
+      add_nan: false
+      classes_: &id006
+        '0': 0
+        '1': 1
+        '2': 2
+        '3': 3
+      classes_vector_: !!python/object/apply:numpy._core.multiarray._reconstruct
+        args:
+        - &id001 !!python/name:numpy.ndarray ''
+        - !!python/tuple
+          - 0
+        - !!binary |
+          Yg==
+        state: !!python/tuple
+        - 1
+        - !!python/tuple
+          - 4
+        - !!python/object/apply:numpy.dtype
+          args:
+          - U1
+          - false
+          - true
+          state: !!python/tuple
+          - 3
+          - <
+          - null
+          - null
+          - null
+          - 4
+          - 4
+          - 8
+        - false
+        - !!binary |
+          MAAAADEAAAAyAAAAMwAAAA==
+      warn: true
+    Wetter: !!python/object:pytorch_forecasting.data.encoders.NaNLabelEncoder
+      add_nan: false
+      classes_: &id007
+        '0': 0
+        '1': 1
+        '2': 2
+      classes_vector_: !!python/object/apply:numpy._core.multiarray._reconstruct
+        args:
+        - *id001
+        - !!python/tuple
+          - 0
+        - !!binary |
+          Yg==
+        state: !!python/tuple
+        - 1
+        - !!python/tuple
+          - 3
+        - !!python/object/apply:numpy.dtype
+          args:
+          - U1
+          - false
+          - true
+          state: !!python/tuple
+          - 3
+          - <
+          - null
+          - null
+          - null
+          - 4
+          - 4
+          - 8
+        - false
+        - !!binary |
+          MAAAADEAAAAyAAAA
+      warn: true
+    Wochentag: !!python/object:pytorch_forecasting.data.encoders.NaNLabelEncoder
+      add_nan: false
+      classes_: &id008
+        '1': 0
+        '2': 1
+        '3': 2
+        '4': 3
+        '5': 4
+        '6': 5
+        '7': 6
+      classes_vector_: !!python/object/apply:numpy._core.multiarray._reconstruct
+        args:
+        - *id001
+        - !!python/tuple
+          - 0
+        - !!binary |
+          Yg==
+        state: !!python/tuple
+        - 1
+        - !!python/tuple
+          - 7
+        - !!python/object/apply:numpy.dtype
+          args:
+          - U1
+          - false
+          - true
+          state: !!python/tuple
+          - 3
+          - <
+          - null
+          - null
+          - null
+          - 4
+          - 4
+          - 8
+        - false
+        - !!binary |
+          MQAAADIAAAAzAAAANAAAADUAAAA2AAAANwAAAA==
+      warn: true
+    __group_id__group_id: !!python/object:pytorch_forecasting.data.encoders.NaNLabelEncoder
+      add_nan: false
+      classes_:
+        node1_with_weather_1: 0
+        node1_with_weather_2: 1
+        node1_with_weather_3: 2
+        node1_with_weather_4: 3
+        node1_with_weather_5: 4
+        node2_with_weather_1: 5
+        node2_with_weather_2: 6
+        node2_with_weather_3: 7
+        node2_with_weather_4: 8
+        node2_with_weather_5: 9
+        node3_with_weather_1: 10
+        node3_with_weather_12: 11
+        node3_with_weather_13: 12
+        node3_with_weather_4: 13
+        node3_with_weather_5: 14
+        node3_with_weather_7: 15
+        node3_with_weather_9: 16
+      classes_vector_: !!python/object/apply:numpy._core.multiarray._reconstruct
+        args:
+        - *id001
+        - !!python/tuple
+          - 0
+        - !!binary |
+          Yg==
+        state: !!python/tuple
+        - 1
+        - !!python/tuple
+          - 17
+        - !!python/object/apply:numpy.dtype
+          args:
+          - U21
+          - false
+          - true
+          state: !!python/tuple
+          - 3
+          - <
+          - null
+          - null
+          - null
+          - 84
+          - 4
+          - 8
+        - false
+        - !!binary |
+          bgAAAG8AAABkAAAAZQAAADEAAABfAAAAdwAAAGkAAAB0AAAAaAAAAF8AAAB3AAAAZQAAAGEAAAB0
+          AAAAaAAAAGUAAAByAAAAXwAAADEAAAAAAAAAbgAAAG8AAABkAAAAZQAAADEAAABfAAAAdwAAAGkA
+          AAB0AAAAaAAAAF8AAAB3AAAAZQAAAGEAAAB0AAAAaAAAAGUAAAByAAAAXwAAADIAAAAAAAAAbgAA
+          AG8AAABkAAAAZQAAADEAAABfAAAAdwAAAGkAAAB0AAAAaAAAAF8AAAB3AAAAZQAAAGEAAAB0AAAA
+          aAAAAGUAAAByAAAAXwAAADMAAAAAAAAAbgAAAG8AAABkAAAAZQAAADEAAABfAAAAdwAAAGkAAAB0
+          AAAAaAAAAF8AAAB3AAAAZQAAAGEAAAB0AAAAaAAAAGUAAAByAAAAXwAAADQAAAAAAAAAbgAAAG8A
+          AABkAAAAZQAAADEAAABfAAAAdwAAAGkAAAB0AAAAaAAAAF8AAAB3AAAAZQAAAGEAAAB0AAAAaAAA
+          AGUAAAByAAAAXwAAADUAAAAAAAAAbgAAAG8AAABkAAAAZQAAADIAAABfAAAAdwAAAGkAAAB0AAAA
+          aAAAAF8AAAB3AAAAZQAAAGEAAAB0AAAAaAAAAGUAAAByAAAAXwAAADEAAAAAAAAAbgAAAG8AAABk
+          AAAAZQAAADIAAABfAAAAdwAAAGkAAAB0AAAAaAAAAF8AAAB3AAAAZQAAAGEAAAB0AAAAaAAAAGUA
+          AAByAAAAXwAAADIAAAAAAAAAbgAAAG8AAABkAAAAZQAAADIAAABfAAAAdwAAAGkAAAB0AAAAaAAA
+          AF8AAAB3AAAAZQAAAGEAAAB0AAAAaAAAAGUAAAByAAAAXwAAADMAAAAAAAAAbgAAAG8AAABkAAAA
+          ZQAAADIAAABfAAAAdwAAAGkAAAB0AAAAaAAAAF8AAAB3AAAAZQAAAGEAAAB0AAAAaAAAAGUAAABy
+          AAAAXwAAADQAAAAAAAAAbgAAAG8AAABkAAAAZQAAADIAAABfAAAAdwAAAGkAAAB0AAAAaAAAAF8A
+          AAB3AAAAZQAAAGEAAAB0AAAAaAAAAGUAAAByAAAAXwAAADUAAAAAAAAAbgAAAG8AAABkAAAAZQAA
+          ADMAAABfAAAAdwAAAGkAAAB0AAAAaAAAAF8AAAB3AAAAZQAAAGEAAAB0AAAAaAAAAGUAAAByAAAA
+          XwAAADEAAAAAAAAAbgAAAG8AAABkAAAAZQAAADMAAABfAAAAdwAAAGkAAAB0AAAAaAAAAF8AAAB3
+          AAAAZQAAAGEAAAB0AAAAaAAAAGUAAAByAAAAXwAAADEAAAAyAAAAbgAAAG8AAABkAAAAZQAAADMA
+          AABfAAAAdwAAAGkAAAB0AAAAaAAAAF8AAAB3AAAAZQAAAGEAAAB0AAAAaAAAAGUAAAByAAAAXwAA
+          ADEAAAAzAAAAbgAAAG8AAABkAAAAZQAAADMAAABfAAAAdwAAAGkAAAB0AAAAaAAAAF8AAAB3AAAA
+          ZQAAAGEAAAB0AAAAaAAAAGUAAAByAAAAXwAAADQAAAAAAAAAbgAAAG8AAABkAAAAZQAAADMAAABf
+          AAAAdwAAAGkAAAB0AAAAaAAAAF8AAAB3AAAAZQAAAGEAAAB0AAAAaAAAAGUAAAByAAAAXwAAADUA
+          AAAAAAAAbgAAAG8AAABkAAAAZQAAADMAAABfAAAAdwAAAGkAAAB0AAAAaAAAAF8AAAB3AAAAZQAA
+          AGEAAAB0AAAAaAAAAGUAAAByAAAAXwAAADcAAAAAAAAAbgAAAG8AAABkAAAAZQAAADMAAABfAAAA
+          dwAAAGkAAAB0AAAAaAAAAF8AAAB3AAAAZQAAAGEAAAB0AAAAaAAAAGUAAAByAAAAXwAAADkAAAAA
+          AAAA
+      warn: true
+    __group_id__series_id: !!python/object:pytorch_forecasting.data.encoders.NaNLabelEncoder
+      add_nan: false
+      classes_:
+        node1_with_weather: 0
+        node2_with_weather: 1
+        node3_with_weather: 2
+      classes_vector_: !!python/object/apply:numpy._core.multiarray._reconstruct
+        args:
+        - *id001
+        - !!python/tuple
+          - 0
+        - !!binary |
+          Yg==
+        state: !!python/tuple
+        - 1
+        - !!python/tuple
+          - 3
+        - !!python/object/apply:numpy.dtype
+          args:
+          - U18
+          - false
+          - true
+          state: !!python/tuple
+          - 3
+          - <
+          - null
+          - null
+          - null
+          - 72
+          - 4
+          - 8
+        - false
+        - !!binary |
+          bgAAAG8AAABkAAAAZQAAADEAAABfAAAAdwAAAGkAAAB0AAAAaAAAAF8AAAB3AAAAZQAAAGEAAAB0
+          AAAAaAAAAGUAAAByAAAAbgAAAG8AAABkAAAAZQAAADIAAABfAAAAdwAAAGkAAAB0AAAAaAAAAF8A
+          AAB3AAAAZQAAAGEAAAB0AAAAaAAAAGUAAAByAAAAbgAAAG8AAABkAAAAZQAAADMAAABfAAAAdwAA
+          AGkAAAB0AAAAaAAAAF8AAAB3AAAAZQAAAGEAAAB0AAAAaAAAAGUAAAByAAAA
+      warn: true
+    group_id: !!python/object:pytorch_forecasting.data.encoders.NaNLabelEncoder
+      add_nan: true
+      classes_:
+        nan: 0
+        node1_with_weather_1: 1
+        node1_with_weather_2: 2
+        node1_with_weather_3: 3
+        node1_with_weather_4: 4
+        node1_with_weather_5: 5
+        node2_with_weather_1: 6
+        node2_with_weather_2: 7
+        node2_with_weather_3: 8
+        node2_with_weather_4: 9
+        node2_with_weather_5: 10
+        node3_with_weather_1: 11
+        node3_with_weather_12: 12
+        node3_with_weather_13: 13
+        node3_with_weather_4: 14
+        node3_with_weather_5: 15
+        node3_with_weather_7: 16
+        node3_with_weather_9: 17
+      classes_vector_: !!python/object/apply:numpy._core.multiarray._reconstruct
+        args:
+        - *id001
+        - !!python/tuple
+          - 0
+        - !!binary |
+          Yg==
+        state: !!python/tuple
+        - 1
+        - !!python/tuple
+          - 18
+        - !!python/object/apply:numpy.dtype
+          args:
+          - U21
+          - false
+          - true
+          state: !!python/tuple
+          - 3
+          - <
+          - null
+          - null
+          - null
+          - 84
+          - 4
+          - 8
+        - false
+        - !!binary |
+          bgAAAGEAAABuAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAbgAAAG8AAABkAAAAZQAAADEAAABfAAAAdwAAAGkA
+          AAB0AAAAaAAAAF8AAAB3AAAAZQAAAGEAAAB0AAAAaAAAAGUAAAByAAAAXwAAADEAAAAAAAAAbgAA
+          AG8AAABkAAAAZQAAADEAAABfAAAAdwAAAGkAAAB0AAAAaAAAAF8AAAB3AAAAZQAAAGEAAAB0AAAA
+          aAAAAGUAAAByAAAAXwAAADIAAAAAAAAAbgAAAG8AAABkAAAAZQAAADEAAABfAAAAdwAAAGkAAAB0
+          AAAAaAAAAF8AAAB3AAAAZQAAAGEAAAB0AAAAaAAAAGUAAAByAAAAXwAAADMAAAAAAAAAbgAAAG8A
+          AABkAAAAZQAAADEAAABfAAAAdwAAAGkAAAB0AAAAaAAAAF8AAAB3AAAAZQAAAGEAAAB0AAAAaAAA
+          AGUAAAByAAAAXwAAADQAAAAAAAAAbgAAAG8AAABkAAAAZQAAADEAAABfAAAAdwAAAGkAAAB0AAAA
+          aAAAAF8AAAB3AAAAZQAAAGEAAAB0AAAAaAAAAGUAAAByAAAAXwAAADUAAAAAAAAAbgAAAG8AAABk
+          AAAAZQAAADIAAABfAAAAdwAAAGkAAAB0AAAAaAAAAF8AAAB3AAAAZQAAAGEAAAB0AAAAaAAAAGUA
+          AAByAAAAXwAAADEAAAAAAAAAbgAAAG8AAABkAAAAZQAAADIAAABfAAAAdwAAAGkAAAB0AAAAaAAA
+          AF8AAAB3AAAAZQAAAGEAAAB0AAAAaAAAAGUAAAByAAAAXwAAADIAAAAAAAAAbgAAAG8AAABkAAAA
+          ZQAAADIAAABfAAAAdwAAAGkAAAB0AAAAaAAAAF8AAAB3AAAAZQAAAGEAAAB0AAAAaAAAAGUAAABy
+          AAAAXwAAADMAAAAAAAAAbgAAAG8AAABkAAAAZQAAADIAAABfAAAAdwAAAGkAAAB0AAAAaAAAAF8A
+          AAB3AAAAZQAAAGEAAAB0AAAAaAAAAGUAAAByAAAAXwAAADQAAAAAAAAAbgAAAG8AAABkAAAAZQAA
+          ADIAAABfAAAAdwAAAGkAAAB0AAAAaAAAAF8AAAB3AAAAZQAAAGEAAAB0AAAAaAAAAGUAAAByAAAA
+          XwAAADUAAAAAAAAAbgAAAG8AAABkAAAAZQAAADMAAABfAAAAdwAAAGkAAAB0AAAAaAAAAF8AAAB3
+          AAAAZQAAAGEAAAB0AAAAaAAAAGUAAAByAAAAXwAAADEAAAAAAAAAbgAAAG8AAABkAAAAZQAAADMA
+          AABfAAAAdwAAAGkAAAB0AAAAaAAAAF8AAAB3AAAAZQAAAGEAAAB0AAAAaAAAAGUAAAByAAAAXwAA
+          ADEAAAAyAAAAbgAAAG8AAABkAAAAZQAAADMAAABfAAAAdwAAAGkAAAB0AAAAaAAAAF8AAAB3AAAA
+          ZQAAAGEAAAB0AAAAaAAAAGUAAAByAAAAXwAAADEAAAAzAAAAbgAAAG8AAABkAAAAZQAAADMAAABf
+          AAAAdwAAAGkAAAB0AAAAaAAAAF8AAAB3AAAAZQAAAGEAAAB0AAAAaAAAAGUAAAByAAAAXwAAADQA
+          AAAAAAAAbgAAAG8AAABkAAAAZQAAADMAAABfAAAAdwAAAGkAAAB0AAAAaAAAAF8AAAB3AAAAZQAA
+          AGEAAAB0AAAAaAAAAGUAAAByAAAAXwAAADUAAAAAAAAAbgAAAG8AAABkAAAAZQAAADMAAABfAAAA
+          dwAAAGkAAAB0AAAAaAAAAF8AAAB3AAAAZQAAAGEAAAB0AAAAaAAAAGUAAAByAAAAXwAAADcAAAAA
+          AAAAbgAAAG8AAABkAAAAZQAAADMAAABfAAAAdwAAAGkAAAB0AAAAaAAAAF8AAAB3AAAAZQAAAGEA
+          AAB0AAAAaAAAAGUAAAByAAAAXwAAADkAAAAAAAAA
+      warn: true
+    series_id: !!python/object:pytorch_forecasting.data.encoders.NaNLabelEncoder
+      add_nan: true
+      classes_:
+        nan: 0
+        node1_with_weather: 1
+        node2_with_weather: 2
+        node3_with_weather: 3
+      classes_vector_: !!python/object/apply:numpy._core.multiarray._reconstruct
+        args:
+        - *id001
+        - !!python/tuple
+          - 0
+        - !!binary |
+          Yg==
+        state: !!python/tuple
+        - 1
+        - !!python/tuple
+          - 4
+        - !!python/object/apply:numpy.dtype
+          args:
+          - U18
+          - false
+          - true
+          state: !!python/tuple
+          - 3
+          - <
+          - null
+          - null
+          - null
+          - 72
+          - 4
+          - 8
+        - false
+        - !!binary |
+          bgAAAGEAAABuAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          AAAAAAAAAAAAAAAAAAAAbgAAAG8AAABkAAAAZQAAADEAAABfAAAAdwAAAGkAAAB0AAAAaAAAAF8A
+          AAB3AAAAZQAAAGEAAAB0AAAAaAAAAGUAAAByAAAAbgAAAG8AAABkAAAAZQAAADIAAABfAAAAdwAA
+          AGkAAAB0AAAAaAAAAF8AAAB3AAAAZQAAAGEAAAB0AAAAaAAAAGUAAAByAAAAbgAAAG8AAABkAAAA
+          ZQAAADMAAABfAAAAdwAAAGkAAAB0AAAAaAAAAF8AAAB3AAAAZQAAAGEAAAB0AAAAaAAAAGUAAABy
+          AAAA
+      warn: true
+  constant_fill_strategy: null
+  group_ids:
+  - series_id
+  - group_id
+  lags: null
+  max_encoder_length: 336
+  max_prediction_length: 72
+  min_encoder_length: 336
+  min_prediction_idx: !!python/object/apply:numpy._core.multiarray.scalar
+  - &id002 !!python/object/apply:numpy.dtype
+    args:
+    - i8
+    - false
+    - true
+    state: !!python/tuple
+    - 3
+    - <
+    - null
+    - null
+    - null
+    - -1
+    - -1
+    - 0
+  - !!binary |
+    qQAAAAAAAAA=
+  min_prediction_length: 72
+  predict_mode: false
+  randomize_length: null
+  scalers:
+    cloud_cover (%): !!python/object:sklearn.preprocessing._data.StandardScaler
+      _sklearn_version: 1.7.2
+      copy: true
+      feature_names_in_: !!python/object/apply:numpy._core.multiarray._reconstruct
+        args:
+        - *id001
+        - !!python/tuple
+          - 0
+        - !!binary |
+          Yg==
+        state: !!python/tuple
+        - 1
+        - !!python/tuple
+          - 1
+        - &id004 !!python/object/apply:numpy.dtype
+          args:
+          - O8
+          - false
+          - true
+          state: !!python/tuple
+          - 3
+          - '|'
+          - null
+          - null
+          - null
+          - -1
+          - -1
+          - 63
+        - false
+        - - cloud_cover (%)
+      mean_: !!python/object/apply:numpy._core.multiarray._reconstruct
+        args:
+        - *id001
+        - !!python/tuple
+          - 0
+        - !!binary |
+          Yg==
+        state: !!python/tuple
+        - 1
+        - !!python/tuple
+          - 1
+        - &id003 !!python/object/apply:numpy.dtype
+          args:
+          - f8
+          - false
+          - true
+          state: !!python/tuple
+          - 3
+          - <
+          - null
+          - null
+          - null
+          - -1
+          - -1
+          - 0
+        - false
+        - !!binary |
+          RrZ0h6aRT0A=
+      n_features_in_: 1
+      n_samples_seen_: !!python/object/apply:numpy._core.multiarray.scalar
+      - *id002
+      - !!binary |
+        EMAAAAAAAAA=
+      scale_: !!python/object/apply:numpy._core.multiarray._reconstruct
+        args:
+        - *id001
+        - !!python/tuple
+          - 0
+        - !!binary |
+          Yg==
+        state: !!python/tuple
+        - 1
+        - !!python/tuple
+          - 1
+        - *id003
+        - false
+        - !!binary |
+          Apytk/BKQ0A=
+      var_: !!python/object/apply:numpy._core.multiarray._reconstruct
+        args:
+        - *id001
+        - !!python/tuple
+          - 0
+        - !!binary |
+          Yg==
+        state: !!python/tuple
+        - 1
+        - !!python/tuple
+          - 1
+        - *id003
+        - false
+        - !!binary |
+          EqwzXlpDl0A=
+      with_mean: true
+      with_std: true
+    encoder_length: !!python/object:sklearn.preprocessing._data.StandardScaler
+      _sklearn_version: 1.7.2
+      copy: true
+      feature_names_in_: !!python/object/apply:numpy._core.multiarray._reconstruct
+        args:
+        - *id001
+        - !!python/tuple
+          - 0
+        - !!binary |
+          Yg==
+        state: !!python/tuple
+        - 1
+        - !!python/tuple
+          - 1
+        - *id004
+        - false
+        - - encoder_length
+      mean_: !!python/object/apply:numpy._core.multiarray._reconstruct
+        args:
+        - *id001
+        - !!python/tuple
+          - 0
+        - !!binary |
+          Yg==
+        state: !!python/tuple
+        - 1
+        - !!python/tuple
+          - 1
+        - *id003
+        - false
+        - !!binary |
+          AAAAAAAAAAA=
+      n_features_in_: 1
+      n_samples_seen_: !!python/object/apply:numpy._core.multiarray.scalar
+      - *id002
+      - !!binary |
+        EMAAAAAAAAA=
+      scale_: !!python/object/apply:numpy._core.multiarray._reconstruct
+        args:
+        - *id001
+        - !!python/tuple
+          - 0
+        - !!binary |
+          Yg==
+        state: !!python/tuple
+        - 1
+        - !!python/tuple
+          - 1
+        - *id003
+        - false
+        - !!binary |
+          AAAAAAAA8D8=
+      var_: !!python/object/apply:numpy._core.multiarray._reconstruct
+        args:
+        - *id001
+        - !!python/tuple
+          - 0
+        - !!binary |
+          Yg==
+        state: !!python/tuple
+        - 1
+        - !!python/tuple
+          - 1
+        - *id003
+        - false
+        - !!binary |
+          AAAAAAAAAAA=
+      with_mean: true
+      with_std: true
+    kWh_center: !!python/object:sklearn.preprocessing._data.StandardScaler
+      _sklearn_version: 1.7.2
+      copy: true
+      feature_names_in_: !!python/object/apply:numpy._core.multiarray._reconstruct
+        args:
+        - *id001
+        - !!python/tuple
+          - 0
+        - !!binary |
+          Yg==
+        state: !!python/tuple
+        - 1
+        - !!python/tuple
+          - 1
+        - *id004
+        - false
+        - - kWh_center
+      mean_: !!python/object/apply:numpy._core.multiarray._reconstruct
+        args:
+        - *id001
+        - !!python/tuple
+          - 0
+        - !!binary |
+          Yg==
+        state: !!python/tuple
+        - 1
+        - !!python/tuple
+          - 1
+        - *id003
+        - false
+        - !!binary |
+          cujnft1oU0A=
+      n_features_in_: 1
+      n_samples_seen_: !!python/object/apply:numpy._core.multiarray.scalar
+      - *id002
+      - !!binary |
+        EMAAAAAAAAA=
+      scale_: !!python/object/apply:numpy._core.multiarray._reconstruct
+        args:
+        - *id001
+        - !!python/tuple
+          - 0
+        - !!binary |
+          Yg==
+        state: !!python/tuple
+        - 1
+        - !!python/tuple
+          - 1
+        - *id003
+        - false
+        - !!binary |
+          9NejA5g6I0A=
+      var_: !!python/object/apply:numpy._core.multiarray._reconstruct
+        args:
+        - *id001
+        - !!python/tuple
+          - 0
+        - !!binary |
+          Yg==
+        state: !!python/tuple
+        - 1
+        - !!python/tuple
+          - 1
+        - *id003
+        - false
+        - !!binary |
+          6sljnP8bV0A=
+      with_mean: true
+      with_std: true
+    kWh_scale: !!python/object:sklearn.preprocessing._data.StandardScaler
+      _sklearn_version: 1.7.2
+      copy: true
+      feature_names_in_: !!python/object/apply:numpy._core.multiarray._reconstruct
+        args:
+        - *id001
+        - !!python/tuple
+          - 0
+        - !!binary |
+          Yg==
+        state: !!python/tuple
+        - 1
+        - !!python/tuple
+          - 1
+        - *id004
+        - false
+        - - kWh_scale
+      mean_: !!python/object/apply:numpy._core.multiarray._reconstruct
+        args:
+        - *id001
+        - !!python/tuple
+          - 0
+        - !!binary |
+          Yg==
+        state: !!python/tuple
+        - 1
+        - !!python/tuple
+          - 1
+        - *id003
+        - false
+        - !!binary |
+          qtx5LDJ4OkA=
+      n_features_in_: 1
+      n_samples_seen_: !!python/object/apply:numpy._core.multiarray.scalar
+      - *id002
+      - !!binary |
+        EMAAAAAAAAA=
+      scale_: !!python/object/apply:numpy._core.multiarray._reconstruct
+        args:
+        - *id001
+        - !!python/tuple
+          - 0
+        - !!binary |
+          Yg==
+        state: !!python/tuple
+        - 1
+        - !!python/tuple
+          - 1
+        - *id003
+        - false
+        - !!binary |
+          r4Fz3MrPyz8=
+      var_: !!python/object/apply:numpy._core.multiarray._reconstruct
+        args:
+        - *id001
+        - !!python/tuple
+          - 0
+        - !!binary |
+          Yg==
+        state: !!python/tuple
+        - 1
+        - !!python/tuple
+          - 1
+        - *id003
+        - false
+        - !!binary |
+          VgaNoesrqD8=
+      with_mean: true
+      with_std: true
+    relative_time_idx: !!python/object:sklearn.preprocessing._data.StandardScaler
+      _sklearn_version: 1.7.2
+      copy: true
+      feature_names_in_: !!python/object/apply:numpy._core.multiarray._reconstruct
+        args:
+        - *id001
+        - !!python/tuple
+          - 0
+        - !!binary |
+          Yg==
+        state: !!python/tuple
+        - 1
+        - !!python/tuple
+          - 1
+        - *id004
+        - false
+        - - relative_time_idx
+      mean_: !!python/object/apply:numpy._core.multiarray._reconstruct
+        args:
+        - *id001
+        - !!python/tuple
+          - 0
+        - !!binary |
+          Yg==
+        state: !!python/tuple
+        - 1
+        - !!python/tuple
+          - 1
+        - *id003
+        - false
+        - !!binary |
+          AAAAAAAAAAA=
+      n_features_in_: 1
+      n_samples_seen_: !!python/object/apply:numpy._core.multiarray.scalar
+      - *id002
+      - !!binary |
+        EMAAAAAAAAA=
+      scale_: !!python/object/apply:numpy._core.multiarray._reconstruct
+        args:
+        - *id001
+        - !!python/tuple
+          - 0
+        - !!binary |
+          Yg==
+        state: !!python/tuple
+        - 1
+        - !!python/tuple
+          - 1
+        - *id003
+        - false
+        - !!binary |
+          AAAAAAAA8D8=
+      var_: !!python/object/apply:numpy._core.multiarray._reconstruct
+        args:
+        - *id001
+        - !!python/tuple
+          - 0
+        - !!binary |
+          Yg==
+        state: !!python/tuple
+        - 1
+        - !!python/tuple
+          - 1
+        - *id003
+        - false
+        - !!binary |
+          AAAAAAAAAAA=
+      with_mean: true
+      with_std: true
+    "temperature_2m (\xB0C)": !!python/object:sklearn.preprocessing._data.StandardScaler
+      _sklearn_version: 1.7.2
+      copy: true
+      feature_names_in_: !!python/object/apply:numpy._core.multiarray._reconstruct
+        args:
+        - *id001
+        - !!python/tuple
+          - 0
+        - !!binary |
+          Yg==
+        state: !!python/tuple
+        - 1
+        - !!python/tuple
+          - 1
+        - *id004
+        - false
+        - - "temperature_2m (\xB0C)"
+      mean_: !!python/object/apply:numpy._core.multiarray._reconstruct
+        args:
+        - *id001
+        - !!python/tuple
+          - 0
+        - !!binary |
+          Yg==
+        state: !!python/tuple
+        - 1
+        - !!python/tuple
+          - 1
+        - *id003
+        - false
+        - !!binary |
+          FFBy1xlNJkA=
+      n_features_in_: 1
+      n_samples_seen_: !!python/object/apply:numpy._core.multiarray.scalar
+      - *id002
+      - !!binary |
+        EMAAAAAAAAA=
+      scale_: !!python/object/apply:numpy._core.multiarray._reconstruct
+        args:
+        - *id001
+        - !!python/tuple
+          - 0
+        - !!binary |
+          Yg==
+        state: !!python/tuple
+        - 1
+        - !!python/tuple
+          - 1
+        - *id003
+        - false
+        - !!binary |
+          vIwiZ+Z6H0A=
+      var_: !!python/object/apply:numpy._core.multiarray._reconstruct
+        args:
+        - *id001
+        - !!python/tuple
+          - 0
+        - !!binary |
+          Yg==
+        state: !!python/tuple
+        - 1
+        - !!python/tuple
+          - 1
+        - *id003
+        - false
+        - !!binary |
+          +kMga/b3TkA=
+      with_mean: true
+      with_std: true
+    wind_speed_100m (km/h): !!python/object:sklearn.preprocessing._data.StandardScaler
+      _sklearn_version: 1.7.2
+      copy: true
+      feature_names_in_: !!python/object/apply:numpy._core.multiarray._reconstruct
+        args:
+        - *id001
+        - !!python/tuple
+          - 0
+        - !!binary |
+          Yg==
+        state: !!python/tuple
+        - 1
+        - !!python/tuple
+          - 1
+        - *id004
+        - false
+        - - wind_speed_100m (km/h)
+      mean_: !!python/object/apply:numpy._core.multiarray._reconstruct
+        args:
+        - *id001
+        - !!python/tuple
+          - 0
+        - !!binary |
+          Yg==
+        state: !!python/tuple
+        - 1
+        - !!python/tuple
+          - 1
+        - *id003
+        - false
+        - !!binary |
+          rFRuOqnnMkA=
+      n_features_in_: 1
+      n_samples_seen_: !!python/object/apply:numpy._core.multiarray.scalar
+      - *id002
+      - !!binary |
+        EMAAAAAAAAA=
+      scale_: !!python/object/apply:numpy._core.multiarray._reconstruct
+        args:
+        - *id001
+        - !!python/tuple
+          - 0
+        - !!binary |
+          Yg==
+        state: !!python/tuple
+        - 1
+        - !!python/tuple
+          - 1
+        - *id003
+        - false
+        - !!binary |
+          YDhku8NLI0A=
+      var_: !!python/object/apply:numpy._core.multiarray._reconstruct
+        args:
+        - *id001
+        - !!python/tuple
+          - 0
+        - !!binary |
+          Yg==
+        state: !!python/tuple
+        - 1
+        - !!python/tuple
+          - 1
+        - *id003
+        - false
+        - !!binary |
+          s0FloVdFV0A=
+      with_mean: true
+      with_std: true
+  static_categoricals: []
+  static_reals: null
+  target: kWh
+  target_normalizer: &id009 !!python/object:pytorch_forecasting.data.encoders.GroupNormalizer
+    _groups:
+    - series_id
+    _method_kwargs: {}
+    center: true
+    groups:
+    - series_id
+    method: standard
+    method_kwargs: {}
+    missing_:
+      center: 73.20827233060308
+      scale: 26.436644628498282
+    norm_: !!python/object:pandas.core.frame.DataFrame
+      _flags:
+        allows_duplicate_labels: true
+      _metadata: []
+      _mgr: !!python/object/apply:pandas.core.internals.managers.BlockManager
+      - !!python/tuple
+        - !!python/object/apply:pandas._libs.internals._unpickle_block
+          - !!python/object/apply:numpy._core.multiarray._reconstruct
+            args:
+            - *id001
+            - !!python/tuple
+              - 0
+            - !!binary |
+              Yg==
+            state: !!python/tuple
+            - 1
+            - !!python/tuple
+              - 2
+              - 3
+            - !!python/object/apply:numpy.dtype
+              args:
+              - f8
+              - false
+              - true
+              state: !!python/tuple
+              - 3
+              - <
+              - null
+              - null
+              - null
+              - -1
+              - -1
+              - 0
+            - false
+            - !!binary |
+              WYqj/u+6VkCGJnhVVE1SQMMU6O2bKFFAy18/8cdvOkARVeMDMDk6QDB8XkHYwDpA
+          - !!python/object/apply:builtins.slice
+            - 0
+            - 2
+            - 1
+          - 2
+      - - !!python/object/apply:pandas.core.indexes.base._new_Index
+          - &id005 !!python/name:pandas.core.indexes.base.Index ''
+          - data: !!python/object/apply:numpy._core.multiarray._reconstruct
+              args:
+              - *id001
+              - !!python/tuple
+                - 0
+              - !!binary |
+                Yg==
+              state: !!python/tuple
+              - 1
+              - !!python/tuple
+                - 2
+              - !!python/object/apply:numpy.dtype
+                args:
+                - O8
+                - false
+                - true
+                state: !!python/tuple
+                - 3
+                - '|'
+                - null
+                - null
+                - null
+                - -1
+                - -1
+                - 63
+              - false
+              - - center
+                - scale
+            name: null
+        - !!python/object/apply:pandas.core.indexes.base._new_Index
+          - *id005
+          - data: !!python/object/apply:numpy._core.multiarray._reconstruct
+              args:
+              - *id001
+              - !!python/tuple
+                - 0
+              - !!binary |
+                Yg==
+              state: !!python/tuple
+              - 1
+              - !!python/tuple
+                - 3
+              - !!python/object/apply:numpy.dtype
+                args:
+                - i8
+                - false
+                - true
+                state: !!python/tuple
+                - 3
+                - <
+                - null
+                - null
+                - null
+                - -1
+                - -1
+                - 0
+              - false
+              - !!binary |
+                AQAAAAAAAAACAAAAAAAAAAMAAAAAAAAA
+            name: series_id
+      _typ: dataframe
+      attrs: {}
+    scale_by_group: false
+    transformation: softplus
+  time_idx: time_idx
+  time_varying_known_categoricals:
+  - Wochentag
+  - Tag_Typ
+  time_varying_known_reals: []
+  time_varying_unknown_categoricals:
+  - Wetter
+  time_varying_unknown_reals:
+  - "temperature_2m (\xB0C)"
+  - cloud_cover (%)
+  - wind_speed_100m (km/h)
+  variable_groups: null
+  weight: null
+dropout: 0.1
+embedding_labels:
+  Tag_Typ: *id006
+  Wetter: *id007
+  Wochentag: *id008
+embedding_paddings:
+- series_id
+- group_id
+embedding_sizes:
+  Tag_Typ: !!python/tuple
+  - 4
+  - 3
+  Wetter: !!python/tuple
+  - 3
+  - 3
+  Wochentag: !!python/tuple
+  - 7
+  - 5
+hidden_continuous_size: 16
+hidden_continuous_sizes: {}
+hidden_size: 32
+learning_rate: 0.03
+log_gradient_flow: false
+log_interval: 10
+log_val_interval: 10
+lstm_layers: 1
+mask_bias: -1000000000.0
+max_encoder_length: 336
+monotone_constaints: {}
+monotone_constraints: {}
+optimizer: adam
+optimizer_params: null
+output_size: 7
+output_transformer: *id009
+reduce_on_plateau_min_lr: 1.0e-05
+reduce_on_plateau_patience: 3
+reduce_on_plateau_reduction: 2.0
+share_single_variable_networks: false
+static_categoricals: []
+static_reals:
+- encoder_length
+- kWh_center
+- kWh_scale
+time_varying_categoricals_decoder:
+- Wochentag
+- Tag_Typ
+time_varying_categoricals_encoder:
+- Wochentag
+- Tag_Typ
+- Wetter
+time_varying_reals_decoder:
+- relative_time_idx
+time_varying_reals_encoder:
+- relative_time_idx
+- "temperature_2m (\xB0C)"
+- cloud_cover (%)
+- wind_speed_100m (km/h)
+weight_decay: 0.0
+x_categoricals:
+- Wochentag
+- Tag_Typ
+- Wetter
+x_reals:
+- encoder_length
+- kWh_center
+- kWh_scale
+- relative_time_idx
+- "temperature_2m (\xB0C)"
+- cloud_cover (%)
+- wind_speed_100m (km/h)
