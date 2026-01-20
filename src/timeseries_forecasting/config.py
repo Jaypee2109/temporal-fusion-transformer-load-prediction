@@ -57,6 +57,7 @@ TFT_BATCH_SIZE = 128
 TFT_MAX_EPOCHS = 50
 TFT_PATIENCE = 5  # Early stopping patience
 TFT_USE_LAG_FEATURES = False  # Include lag/rolling features (usually redundant for TFT)
+TFT_USE_FUTURE_WEATHER = True  # Use weather forecasts in decoder (realistic for production)
 
 # Combined dataset path (output from data_combine.py)
 COMBINED_DATA_PATH = PROJECT_ROOT / "dashboard" / "data" / "combined_all_nodes.csv"

@@ -75,7 +75,17 @@
           "end": "2021-10-25",
           "hours": 4968
         }
-      ]
+      ],
+      "segment_filter": {
+        "filtered": true,
+        "min_hours": 168,
+        "segments_before": 6,
+        "segments_after": 6,
+        "segments_removed": 0,
+        "removed_segment_hours": {},
+        "rows_before": 24504,
+        "rows_after": 24504
+      }
     },
     "node2_with_weather": {
       "rows_after_reindex": 24504,
@@ -152,7 +162,17 @@
           "end": "2021-10-25",
           "hours": 4968
         }
-      ]
+      ],
+      "segment_filter": {
+        "filtered": true,
+        "min_hours": 168,
+        "segments_before": 6,
+        "segments_after": 6,
+        "segments_removed": 0,
+        "removed_segment_hours": {},
+        "rows_before": 24504,
+        "rows_after": 24504
+      }
     },
     "node3_with_weather": {
       "rows_after_reindex": 24504,
@@ -278,11 +298,28 @@
           "end": "2020-04-24 06:00:00",
           "hours": 112
         }
-      ]
+      ],
+      "segment_filter": {
+        "filtered": true,
+        "min_hours": 168,
+        "segments_before": 15,
+        "segments_after": 9,
+        "segments_removed": 6,
+        "removed_segment_hours": {
+          "2": 4,
+          "3": 97,
+          "6": 8,
+          "8": 14,
+          "10": 112,
+          "11": 13
+        },
+        "rows_before": 24504,
+        "rows_after": 24256
+      }
     }
   },
   "global": {
-    "total_rows": 73512,
+    "total_rows": 73264,
     "series_ids": [
       "node1_with_weather",
       "node2_with_weather",
@@ -311,6 +348,7 @@
     "total_missing_kWh_rows": 2551,
     "engineered_mode": "recompute",
     "fill_weather": "none",
-    "outlier_threshold": 500.0
+    "outlier_threshold": 500.0,
+    "min_segment_hours": 168
   }
 }

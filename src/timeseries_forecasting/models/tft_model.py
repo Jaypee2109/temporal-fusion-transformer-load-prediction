@@ -172,6 +172,8 @@ class TFTForecaster(BaseForecaster):
         val_cutoff_idx = test_cutoff_idx - val_time_steps
 
         # Filter short sequences: each group must have enough data for encoder + decoder
+        # Note: Aggressive filtering (e.g., small segments) should be done in data_combine.py
+        # so all models (TFT, RF, ARIMA) see the same cleaned data for fair comparison
         min_length = self.max_encoder_length + self.max_prediction_length
         group_lengths = df_clean.groupby("group_id")["time_idx"].transform("count")
         df_clean = df_clean[group_lengths >= min_length].copy()

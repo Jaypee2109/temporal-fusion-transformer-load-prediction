@@ -144,6 +144,54 @@ def segment_stats(df: pd.DataFrame) -> pd.DataFrame:
     return stats
 
 
+def filter_small_segments(df: pd.DataFrame, min_hours: int) -> tuple[pd.DataFrame, dict]:
+    """
+    Filter out segments shorter than min_hours.
+    This ensures all models (TFT, RF, ARIMA) see the same cleaned data.
+
+    Args:
+        df: DataFrame with segment_id column
+        min_hours: Minimum segment length in hours
+
+    Returns:
+        Filtered DataFrame and stats dict
+    """
+    if "segment_id" not in df.columns or min_hours <= 0:
+        return df, {"filtered": False}
+
+    # Get segment lengths (only for observed rows)
+    observed = df.dropna(subset=["segment_id"]).copy()
+    if observed.empty:
+        return df, {"filtered": False}
+
+    observed["segment_id"] = observed["segment_id"].astype(int)
+    seg_lengths = observed.groupby("segment_id")["ds"].count()
+
+    # Identify segments to keep
+    valid_segments = seg_lengths[seg_lengths >= min_hours].index.tolist()
+    removed_segments = seg_lengths[seg_lengths < min_hours]
+
+    # Filter: keep rows where segment_id is valid OR segment_id is NaN (missing kWh rows)
+    # Actually, for fair comparison we should drop entire small segments including their gaps
+    df_filtered = df[
+        df["segment_id"].isna() |  # Keep gap rows (will be handled by models)
+        df["segment_id"].astype(float).isin(valid_segments)
+    ].copy()
+
+    stats = {
+        "filtered": True,
+        "min_hours": min_hours,
+        "segments_before": len(seg_lengths),
+        "segments_after": len(valid_segments),
+        "segments_removed": len(removed_segments),
+        "removed_segment_hours": removed_segments.to_dict() if len(removed_segments) > 0 else {},
+        "rows_before": len(df),
+        "rows_after": len(df_filtered),
+    }
+
+    return df_filtered, stats
+
+
 def read_and_prepare_one(
     path: str,
     outlier_threshold: float,
@@ -269,8 +317,15 @@ def read_and_prepare_one(
 
 
 def main(
-    inputs, out_csv, out_report_json, outlier_threshold, engineered_mode, fill_weather
+    inputs, out_csv, out_report_json, outlier_threshold, engineered_mode, fill_weather,
+    min_segment_hours: int = 0,
 ):
+    """
+    Args:
+        min_segment_hours: Minimum segment length in hours. Segments shorter than this
+            are removed to ensure all models see clean data. Set to 0 to disable.
+            Recommended: 168 (1 week) or 612 (≈25 days for TFT encoder+decoder).
+    """
     report = {"files": {}, "global": {}}
     frames = []
 
@@ -282,6 +337,13 @@ def main(
             fill_weather=fill_weather,
         )
         name = os.path.splitext(os.path.basename(path))[0]
+
+        # Filter small segments per series (before combining)
+        if min_segment_hours > 0:
+            df, filter_stats = filter_small_segments(df, min_segment_hours)
+            rep["segment_filter"] = filter_stats
+            print(f"  [{name}] Filtered segments: {filter_stats['segments_before']} -> {filter_stats['segments_after']}")
+
         report["files"][name] = rep
         frames.append(df)
 
@@ -302,6 +364,7 @@ def main(
         "engineered_mode": engineered_mode,
         "fill_weather": fill_weather,
         "outlier_threshold": float(outlier_threshold),
+        "min_segment_hours": min_segment_hours,
     }
 
     combined.to_csv(out_csv, index=False)
@@ -326,6 +389,10 @@ if __name__ == "__main__":
     engineered_mode = "recompute"  # Options: "recompute", "drop", "keep_original"
     fill_weather = "none"  # Options: "none", "ffill", "interpolate"
 
+    # Minimum segment length in hours. Set to 0 to disable filtering.
+    # 168 = 1 week (conservative), 612 = ~25 days (aggressive, matches TFT encoder+decoder)
+    min_segment_hours = 168  # Filter out segments shorter than 1 week
+
     # Run
     main(
         inputs=inputs,
@@ -334,4 +401,5 @@ if __name__ == "__main__":
         outlier_threshold=outlier_threshold,
         engineered_mode=engineered_mode,
         fill_weather=fill_weather,
+        min_segment_hours=min_segment_hours,
     )

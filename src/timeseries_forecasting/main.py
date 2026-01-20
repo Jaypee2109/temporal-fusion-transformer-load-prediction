@@ -30,6 +30,7 @@ from timeseries_forecasting.config import (
     TFT_MAX_EPOCHS,
     TFT_PATIENCE,
     TFT_USE_LAG_FEATURES,
+    TFT_USE_FUTURE_WEATHER,
     COMBINED_DATA_PATH,
 )
 
@@ -405,7 +406,7 @@ def main():
     # Set the experiment name once
     mlflow.set_experiment("Load_Forecasting")
 
-    data_path = PROCESSED_DATA_DIR / "node1_with_weather.csv"
+    data_path = PROCESSED_DATA_DIR / "node3_with_weather.csv"
     data_hash = get_file_hash(data_path)
 
     # 1. Load data
@@ -435,24 +436,21 @@ def main():
 
     # 3. Run traditional models (per-series)
     # Uncomment to run ARIMA, ETS, RF models:
-    run_model(arima_model, series, TEST_SIZE_RATIO, data_path.name, data_hash)
-    run_model(ets_model, series, TEST_SIZE_RATIO, data_path.name, data_hash)
-    run_model(rf_model, series, TEST_SIZE_RATIO, data_path.name, data_hash)
+    # run_model(arima_model, series, TEST_SIZE_RATIO, data_path.name, data_hash)
+    # run_model(ets_model, series, TEST_SIZE_RATIO, data_path.name, data_hash)
+    # run_model(rf_model, series, TEST_SIZE_RATIO, data_path.name, data_hash)
 
     # 4. Run TFT (global multi-series model)
     if COMBINED_DATA_PATH.exists():
         print("\n" + "=" * 80)
         print("Running TFT (Temporal Fusion Transformer) - Global Multi-Series Model")
         print("=" * 80)
-
         # Load combined dataset
         combined_df = load_combined_dataset(COMBINED_DATA_PATH)
         combined_hash = get_file_hash(COMBINED_DATA_PATH)
-
         # Get unique series IDs
         series_ids = sorted(combined_df["series_id"].unique())
         print(f"Found {len(series_ids)} series: {series_ids}")
-
         # Create TFT model
         tft_model = TFTForecaster(
             max_encoder_length=TFT_MAX_ENCODER_LENGTH,
@@ -467,8 +465,8 @@ def main():
             patience=TFT_PATIENCE,
             random_state=RANDOM_STATE,
             use_lag_features=TFT_USE_LAG_FEATURES,
+            use_future_weather=TFT_USE_FUTURE_WEATHER,
         )
-
         # Train and evaluate
         tft_results = run_global_model(
             model=tft_model,
@@ -478,7 +476,6 @@ def main():
             data_hash=combined_hash,
             series_ids=series_ids,
         )
-
         print("\n" + "=" * 80)
         print("TFT Results Summary:")
         print("=" * 80)
