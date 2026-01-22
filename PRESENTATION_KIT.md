@@ -69,8 +69,8 @@ dsai-grp1/
 ├─────────────────────────────────────────────────────────────┤
 │  ENCODER (336 hours = 14 days)          DECODER (72 hours)  │
 │  ┌─────────────────────────┐            ┌─────────────────┐ │
-│  │ Known: Wochentag, Tag_Typ│            │ Known: Calendar │ │
-│  │ Unknown: Weather, kWh   │            │ (future known)  │ │
+│  │ Known: Calendar, Weather│            │ Known: Calendar │ │
+│  │ Unknown: kWh (target)   │            │ + Weather*      │ │
 │  └───────────┬─────────────┘            └────────┬────────┘ │
 │              ↓                                   ↓          │
 │  ┌───────────────────────────────────────────────────────┐  │
@@ -90,6 +90,7 @@ dsai-grp1/
 │  └───────────────────────────────────────────────────────┘  │
 │         Output: 72 × 7 predictions (median + uncertainty)   │
 └─────────────────────────────────────────────────────────────┘
+*Weather as known future covariate (TFT_USE_FUTURE_WEATHER=True)
 ```
 
 ### Key Specifications
@@ -99,8 +100,10 @@ dsai-grp1/
 | Encoder length | 336 hours (14 days) |
 | Decoder length | 72 hours (3 days) |
 | Hidden size | 32 |
+| Hidden continuous size | 16 |
 | Attention heads | 4 |
 | Dropout | 0.1 |
+| Learning rate | 0.03 |
 | Loss function | Quantile Loss |
 | Output | 7 quantiles (uncertainty estimation) |
 
@@ -129,10 +132,11 @@ dsai-grp1/
 | Optimizer | Adam |
 | Learning rate | 0.03 (with plateau-reduce) |
 | Batch size | 128 |
-| Max epochs | 50 (typical), currently 1 for demo |
+| Max epochs | 50 (early stopping typically triggers earlier) |
 | Early stopping | Patience=5, monitor=val_loss |
 | Gradient clipping | 0.1 |
 | Normalization | GroupNormalizer per series (softplus) |
+| Min segment length | 168 hours (filters noisy fragments) |
 | Tracking | MLflow (params, metrics, artifacts) |
 
 ### MLflow Logging
@@ -194,15 +198,29 @@ MLflow Run: TFT_Global
 
 ## G) RESULTS
 
-### Latest Run (1 epoch demo)
+### Latest TFT Results (with segment filtering)
 
 | Series | MAE | RMSE | MAPE |
 |--------|-----|------|------|
-| node1_with_weather | 13.51 | 16.28 | 16.01% |
-| node2_with_weather | 9.73 | 11.94 | 11.72% |
-| node3_with_weather | 12.41 | 14.62 | 15.14% |
+| node1_with_weather | 14.14 | 16.94 | 18.12% |
+| node2_with_weather | 8.65 | 11.59 | 11.32% |
+| node3_with_weather | 9.49 | 12.80 | 12.20% |
+| **Average** | **10.76** | **13.78** | **13.88%** |
 
-**Note:** With `max_epochs=50`, expect 2-3x lower MAPE.
+### Baseline Comparison
+
+| Model | MAE | RMSE | MAPE | Notes |
+|-------|-----|------|------|-------|
+| **TFT** | 10.76 | 13.78 | 13.88% | 72h ahead, all 3 nodes |
+| Random Forest | 4.72 | 6.31 | 6.52% | 1-step, oracle lag features* |
+| SARIMA | 12.32 | 16.49 | 17.00% | Single node only |
+
+*RF uses precomputed lag features from actual values - not comparable for multi-step forecasting.
+
+### Key Improvement: Node3
+- **Before segment filtering**: 29.10% MAPE (15 segments, many tiny)
+- **After filtering (min 168h)**: 12.20% MAPE (9 segments)
+- Removed 6 noisy fragments <1 week in length
 
 ### Reproducibility
 
@@ -263,7 +281,7 @@ mlflow ui  # → http://localhost:5000
 
 3. **Data pipeline (2 min):** "73K hourly observations across 3 nodes. Key challenge: data gaps. We create `segment_id` to prevent training windows from crossing missing blocks."
 
-4. **Feature engineering (1.5 min):** "Calendar features (day-of-week, holidays) are known future inputs. Weather is treated as unknown to avoid requiring perfect weather forecasts."
+4. **Feature engineering (1.5 min):** "Calendar features (day-of-week, holidays) are known future inputs. Weather is also treated as known future - 72-hour weather forecasts are reliably available in production."
 
 5. **Architecture (2 min):** "336-hour encoder captures seasonality. Variable selection learns feature importance. 4-head attention identifies relevant history. Quantile output provides uncertainty."
 
@@ -271,7 +289,7 @@ mlflow ui  # → http://localhost:5000
 
 7. **Baselines (1 min):** "We compare against SARIMA (classical), ETS (Holt-Winters), and Random Forest. TFT benefits from multi-variate inputs and cross-series learning."
 
-8. **Results (2 min):** "With full training, TFT achieves ~10% MAPE. The demo run (1 epoch) shows ~14% MAPE. Attention weights reveal daily and weekly patterns."
+8. **Results (2 min):** "TFT achieves ~14% MAPE average across all nodes. Key win: segment filtering improved node3 from 29% to 12% MAPE. Attention weights reveal daily and weekly patterns."
 
 9. **Production readiness (1.5 min):** "Model artifacts saved to MLflow. `load_from_mlflow()` + `prepare_production_data()` enable deployment. Reference timestamps ensure consistent time_idx."
 
@@ -291,7 +309,7 @@ mlflow ui  # → http://localhost:5000
 > A: We use `NaNLabelEncoder(add_nan=True)` for categorical columns. New segment IDs map to a special NaN token, preventing crashes. The model generalizes via the shared series embedding.
 
 **Q4: What's the difference between `time_varying_known` and `time_varying_unknown` covariates?**
-> A: Known covariates (calendar features) are available for the entire forecast horizon. Unknown covariates (weather) are only available in the encoder; the decoder cannot use future weather. This matches real-world deployment where weather forecasts may be inaccurate.
+> A: Known covariates (calendar, weather) are available for the entire forecast horizon including the decoder. Unknown covariates are only available in the encoder. We treat weather as known because 72-hour weather forecasts are reliably available in production energy forecasting scenarios.
 
 **Q5: How would you detect anomalies using this forecasting model?**
 > A: Compute residuals `|actual - predicted|` on incoming data. Flag points where residual > 3σ (using training distribution). For concept drift, track rolling mean of residuals; if it deviates from zero, the model may need retraining.
@@ -313,7 +331,7 @@ mlflow ui  # → http://localhost:5000
 | Aspect | Detail |
 |--------|--------|
 | **Project Type** | Energy load forecasting (hourly) |
-| **Data Size** | 73,512 rows, 3 series, 18 columns |
+| **Data Size** | 73,264 rows, 3 series, 18 columns (after segment filtering) |
 | **Time Period** | 2019-01-08 to 2021-10-25 (2.8 years) |
 | **Primary Model** | TFT (Temporal Fusion Transformer) |
 | **Baselines** | ARIMA, ETS, Random Forest |

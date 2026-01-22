@@ -210,43 +210,59 @@ def prepare_production_data(
         print(f"Warning: Dropping {n_invalid} rows with invalid timestamps")
         df = df.dropna(subset=["ds"])
 
+    # Drop rows with missing kWh (gap periods in the dataset)
+    # This matches training preprocessing behavior
+    if df["kWh"].isna().any():
+        n_nan_kwh = df["kWh"].isna().sum()
+        print(f"Dropping {n_nan_kwh} rows with NaN kWh (gap periods)")
+        df = df.dropna(subset=["kWh"]).copy()
+
     # Create time_idx using the SAME epoch as training data
     df["time_idx"] = ((df["ds"] - TIME_IDX_EPOCH) / pd.Timedelta(hours=1)).astype(int)
 
     # Sort by series and time
     df = df.sort_values(["series_id", "ds"]).reset_index(drop=True)
 
-    # Create segment_id for continuous observed spans (per series)
-    df["segment_id"] = pd.NA
+    # Detect gaps and assign segment_id per series (matching tft_model.py)
+    def assign_segments(group_df: pd.DataFrame) -> pd.DataFrame:
+        group_df = group_df.sort_values("ds").copy()
+        time_diff = group_df["ds"].diff()
+        # New segment when gap > 1 hour (tolerance for slight irregularities)
+        is_gap = time_diff > pd.Timedelta(hours=1.5)
+        group_df["segment_id"] = is_gap.cumsum()
+        return group_df
 
-    for series_id in df["series_id"].unique():
-        mask = df["series_id"] == series_id
-        series_data = df[mask].copy()
-
-        # Identify continuous non-NaN spans
-        observed = series_data["kWh"].notna()
-        starts = observed & ~observed.shift(1, fill_value=False)
-        seg_num = starts.cumsum()
-
-        # Assign segment_id only to observed rows
-        df.loc[mask, "segment_id"] = np.where(observed, seg_num.astype(int), np.nan)
+    df = df.groupby("series_id", group_keys=False).apply(assign_segments)
 
     # Create group_id (series_id + segment_id)
     # This is required by TFT to prevent windows from crossing gaps
-    df_with_segments = df.dropna(subset=["segment_id"]).copy()
-    df_with_segments["segment_id"] = df_with_segments["segment_id"].astype(int)
-    df_with_segments["group_id"] = (
-        df_with_segments["series_id"].astype(str)
-        + "_"
-        + df_with_segments["segment_id"].astype(str)
+    df["group_id"] = (
+        df["series_id"].astype(str) + "_" + df["segment_id"].astype(int).astype(str)
     )
 
-    # Merge back to preserve original rows
-    df = df.drop(columns=["segment_id"], errors="ignore")
-    df = df.merge(
-        df_with_segments[["series_id", "ds", "segment_id", "group_id"]],
-        on=["series_id", "ds"],
-        how="left"
-    )
+    # Fill missing values in weather/calendar columns using forward-fill then backward-fill
+    # This handles NaN values that would otherwise cause prediction errors
+    # Weather columns (numeric)
+    weather_cols = ["temperature_2m (°C)", "cloud_cover (%)", "wind_speed_100m (km/h)"]
+    for col in weather_cols:
+        if col in df.columns:
+            df[col] = df.groupby("series_id")[col].transform(
+                lambda x: x.ffill().bfill()
+            )
+
+    # Categorical columns - convert to strings after filling
+    # Use forward-fill then backward-fill within each series to handle NaN values
+    # This is safer than using "-1" which may not be in the encoder's vocabulary
+    for col in ["Wetter", "Wochentag", "Tag_Typ"]:
+        if col in df.columns:
+            # Fill within each series to avoid cross-series leakage
+            df[col] = df.groupby("series_id")[col].transform(
+                lambda x: x.ffill().bfill()
+            )
+            # Convert to int then string (matching training preprocessing)
+            df[col] = df[col].astype(int).astype(str)
+
+    # Sort by group_id and time_idx
+    df = df.sort_values(["group_id", "time_idx"]).reset_index(drop=True)
 
     return df

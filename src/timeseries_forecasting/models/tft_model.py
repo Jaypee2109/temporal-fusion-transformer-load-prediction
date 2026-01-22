@@ -11,6 +11,7 @@ from lightning.pytorch.callbacks import EarlyStopping, ModelCheckpoint
 import warnings
 
 from timeseries_forecasting.models.base_model import BaseForecaster
+from timeseries_forecasting.config import TIME_IDX_EPOCH
 
 warnings.filterwarnings("ignore", category=UserWarning)
 
@@ -140,16 +141,26 @@ class TFTForecaster(BaseForecaster):
             df_clean["series_id"].astype(str) + "_" + df_clean["segment_id"].astype(str)
         )
 
-        # Step 3: Convert categorical columns to strings BEFORE creating dataset
+        # Step 3: Fill missing values in weather/calendar columns
+        # Use forward-fill then backward-fill within each series to handle NaN values
+        # Weather columns (numeric)
+        weather_cols = ["temperature_2m (°C)", "cloud_cover (%)", "wind_speed_100m (km/h)"]
+        for col in weather_cols:
+            if col in df_clean.columns:
+                df_clean[col] = df_clean.groupby("series_id")[col].transform(
+                    lambda x: x.ffill().bfill()
+                )
+
+        # Categorical columns - convert to strings after filling
         # PyTorch Forecasting requires categorical variables to be string type
-        if "Wetter" in df_clean.columns:
-            df_clean["Wetter"] = df_clean["Wetter"].fillna(-1).astype(int).astype(str)
-        if "Wochentag" in df_clean.columns:
-            df_clean["Wochentag"] = (
-                df_clean["Wochentag"].fillna(-1).astype(int).astype(str)
-            )
-        if "Tag_Typ" in df_clean.columns:
-            df_clean["Tag_Typ"] = df_clean["Tag_Typ"].fillna(-1).astype(int).astype(str)
+        cat_cols = ["Wetter", "Wochentag", "Tag_Typ"]
+        for col in cat_cols:
+            if col in df_clean.columns:
+                # Fill within each series to avoid cross-series leakage
+                df_clean[col] = df_clean.groupby("series_id")[col].transform(
+                    lambda x: x.ffill().bfill()
+                )
+                df_clean[col] = df_clean[col].astype(int).astype(str)
 
         # Ensure ds is datetime
         df_clean["ds"] = pd.to_datetime(df_clean["ds"])
@@ -294,6 +305,10 @@ class TFTForecaster(BaseForecaster):
                 "group_id": NaNLabelEncoder(
                     add_nan=True
                 ),  # Handle unseen segments in val/test
+                # Time-varying categoricals also need add_nan=True for production inference
+                "Wetter": NaNLabelEncoder(add_nan=True),
+                "Wochentag": NaNLabelEncoder(add_nan=True),
+                "Tag_Typ": NaNLabelEncoder(add_nan=True),
             },
             add_relative_time_idx=True,
             add_target_scales=True,
@@ -658,13 +673,16 @@ class TFTForecaster(BaseForecaster):
     @staticmethod
     def prepare_production_data(
         df: pd.DataFrame,
-        reference_start: pd.Timestamp,
     ) -> pd.DataFrame:
         """
         Prepare live/production data for TFT inference.
 
         This helper ensures production data has the same structure as training data,
         with proper time_idx, segment_id, and group_id generation.
+
+        IMPORTANT: time_idx is computed using TIME_IDX_EPOCH (2019-01-01 00:00:00),
+        which is the same epoch used by data_combine.py during training data preparation.
+        This ensures consistency between training and inference.
 
         Required input columns:
             - series_id: str, identifier for the station/node (e.g., "node1_with_weather")
@@ -673,24 +691,22 @@ class TFTForecaster(BaseForecaster):
             - Covariates: Wochentag, Tag_Typ, temperature_2m (°C), cloud_cover (%), etc.
 
         Generated columns:
-            - time_idx: int, hours since reference_start (must match training reference)
+            - time_idx: int, hours since TIME_IDX_EPOCH (2019-01-01 00:00:00)
             - segment_id: int, increments when gaps > 1 hour are detected
             - group_id: str, "{series_id}_{segment_id}" for gap-aware windowing
 
         Args:
             df: DataFrame with series_id, ds, kWh, and covariates
-            reference_start: The same reference timestamp used during training
-                            (typically the earliest timestamp in the training data)
 
         Returns:
             DataFrame ready for TFTForecaster.predict()
 
         Example:
-            >>> # Load model (reference_start is restored automatically)
+            >>> # Load model
             >>> model = TFTForecaster.load_from_mlflow("run_id_here")
             >>>
-            >>> # Prepare live data using model's reference_start
-            >>> df_prod = TFTForecaster.prepare_production_data(df_live, model.reference_start)
+            >>> # Prepare live data (uses TIME_IDX_EPOCH automatically)
+            >>> df_prod = TFTForecaster.prepare_production_data(df_live)
             >>>
             >>> # Create data dict and predict
             >>> data = {
@@ -712,12 +728,17 @@ class TFTForecaster(BaseForecaster):
         """
         df = df.copy()
 
+        # Drop rows with missing kWh (gap periods in the dataset)
+        # This matches training preprocessing behavior
+        df = df.dropna(subset=["kWh"]).copy()
+
         # Ensure datetime
         df["ds"] = pd.to_datetime(df["ds"])
 
-        # Generate time_idx: hours since reference_start
+        # Generate time_idx: hours since TIME_IDX_EPOCH (2019-01-01 00:00:00)
+        # This MUST match the epoch used by data_combine.py during training
         df["time_idx"] = (
-            (df["ds"] - reference_start).dt.total_seconds() / 3600
+            (df["ds"] - TIME_IDX_EPOCH).dt.total_seconds() / 3600
         ).astype(int)
 
         # Sort by series and time
@@ -739,10 +760,27 @@ class TFTForecaster(BaseForecaster):
             df["series_id"].astype(str) + "_" + df["segment_id"].astype(int).astype(str)
         )
 
-        # Convert categoricals to strings (matching training preprocessing)
+        # Fill missing values in weather/calendar columns using forward-fill then backward-fill
+        # This handles NaN values that would otherwise cause prediction errors
+        # Weather columns (numeric)
+        weather_cols = ["temperature_2m (°C)", "cloud_cover (%)", "wind_speed_100m (km/h)"]
+        for col in weather_cols:
+            if col in df.columns:
+                df[col] = df.groupby("series_id")[col].transform(
+                    lambda x: x.ffill().bfill()
+                )
+
+        # Categorical columns - convert to strings after filling
+        # Use forward-fill then backward-fill within each series to handle NaN values
+        # This is safer than using "-1" which may not be in the encoder's vocabulary
         for col in ["Wetter", "Wochentag", "Tag_Typ"]:
             if col in df.columns:
-                df[col] = df[col].fillna(-1).astype(int).astype(str)
+                # Fill within each series to avoid cross-series leakage
+                df[col] = df.groupby("series_id")[col].transform(
+                    lambda x: x.ffill().bfill()
+                )
+                # Convert to int then string (matching training preprocessing)
+                df[col] = df[col].astype(int).astype(str)
 
         # Sort by group_id and time_idx
         df = df.sort_values(["group_id", "time_idx"]).reset_index(drop=True)
