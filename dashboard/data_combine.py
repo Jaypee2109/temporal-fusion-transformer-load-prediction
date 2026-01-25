@@ -49,10 +49,16 @@ ENGINEERED_COLS = [
 ]
 
 # Temporal features extracted from timestamp
+# Fourier encoding preserves cyclicity (hour 23 ≈ hour 0, day 365 ≈ day 1)
+# Raw hour_of_day, day_of_year, month dropped - Fourier is sufficient
+# is_weekend dropped (redundant with day_type categorical)
 TEMPORAL_COLS = [
-    "hour_of_day",   # [0-23]
-    "day_of_year",   # [1-366]
+    "hour_sin",  # Fourier encoding for daily cycle
+    "hour_cos",  # Fourier encoding for daily cycle
+    "day_sin",  # Fourier encoding for annual cycle
+    "day_cos",  # Fourier encoding for annual cycle
 ]
+
 
 WEATHER_COLS = [
     "temperature_2m (°C)",
@@ -157,7 +163,9 @@ def segment_stats(df: pd.DataFrame) -> pd.DataFrame:
     return stats
 
 
-def filter_small_segments(df: pd.DataFrame, min_hours: int) -> tuple[pd.DataFrame, dict]:
+def filter_small_segments(
+    df: pd.DataFrame, min_hours: int
+) -> tuple[pd.DataFrame, dict]:
     """
     Filter out segments shorter than min_hours.
     This ensures all models (TFT, RF, ARIMA) see the same cleaned data.
@@ -187,8 +195,8 @@ def filter_small_segments(df: pd.DataFrame, min_hours: int) -> tuple[pd.DataFram
     # Filter: keep rows where segment_id is valid OR segment_id is NaN (missing kWh rows)
     # Actually, for fair comparison we should drop entire small segments including their gaps
     df_filtered = df[
-        df["segment_id"].isna() |  # Keep gap rows (will be handled by models)
-        df["segment_id"].astype(float).isin(valid_segments)
+        df["segment_id"].isna()  # Keep gap rows (will be handled by models)
+        | df["segment_id"].astype(float).isin(valid_segments)
     ].copy()
 
     stats = {
@@ -197,7 +205,9 @@ def filter_small_segments(df: pd.DataFrame, min_hours: int) -> tuple[pd.DataFram
         "segments_before": len(seg_lengths),
         "segments_after": len(valid_segments),
         "segments_removed": len(removed_segments),
-        "removed_segment_hours": removed_segments.to_dict() if len(removed_segments) > 0 else {},
+        "removed_segment_hours": (
+            removed_segments.to_dict() if len(removed_segments) > 0 else {}
+        ),
         "rows_before": len(df),
         "rows_after": len(df_filtered),
     }
@@ -306,10 +316,15 @@ def read_and_prepare_one(
     df = df.sort_values("ds").reset_index(drop=True)
     df["time_idx"] = ((df["ds"] - TIME_IDX_EPOCH) / pd.Timedelta(hours=1)).astype(int)
 
-    # Add temporal features extracted from timestamp
-    # These are useful since ds is dropped and time_idx doesn't directly encode cyclical patterns
-    df["hour_of_day"] = df["ds"].dt.hour           # [0-23]
-    df["day_of_year"] = df["ds"].dt.dayofyear      # [1-366]
+    # Temporal features: raw integers for RF, Fourier for TFT
+    # RF uses hour_of_day/day_of_year directly (tree splits handle discontinuity)
+    # TFT uses Fourier encoding (preserves cyclicity: hour 23 ≈ hour 0)
+    df["hour_of_day"] = df["ds"].dt.hour  # [0-23] for RF
+    df["day_of_year"] = df["ds"].dt.dayofyear  # [1-366] for RF
+    df["hour_sin"] = np.sin(2 * np.pi * df["hour_of_day"] / 24)
+    df["hour_cos"] = np.cos(2 * np.pi * df["hour_of_day"] / 24)
+    df["day_sin"] = np.sin(2 * np.pi * df["day_of_year"] / 365)
+    df["day_cos"] = np.cos(2 * np.pi * df["day_of_year"] / 365)
 
     # Add segment_id for continuous observed kWh spans
     df = add_observed_segments(df)
@@ -338,7 +353,12 @@ def read_and_prepare_one(
 
 
 def main(
-    inputs, out_csv, out_report_json, outlier_threshold, engineered_mode, fill_weather,
+    inputs,
+    out_csv,
+    out_report_json,
+    outlier_threshold,
+    engineered_mode,
+    fill_weather,
     min_segment_hours: int = 0,
 ):
     """
@@ -363,7 +383,9 @@ def main(
         if min_segment_hours > 0:
             df, filter_stats = filter_small_segments(df, min_segment_hours)
             rep["segment_filter"] = filter_stats
-            print(f"  [{name}] Filtered segments: {filter_stats['segments_before']} -> {filter_stats['segments_after']}")
+            print(
+                f"  [{name}] Filtered segments: {filter_stats['segments_before']} -> {filter_stats['segments_after']}"
+            )
 
         report["files"][name] = rep
         frames.append(df)
@@ -371,7 +393,15 @@ def main(
     combined = pd.concat(frames, ignore_index=True)
 
     # Reorder columns - put identifiers and temporal features first
-    first = ["series_id", "ds", "time_idx", "segment_id", "kWh", "hour_of_day", "day_of_year"]
+    first = [
+        "series_id",
+        "ds",
+        "time_idx",
+        "segment_id",
+        "kWh",
+        "hour_of_day",
+        "day_of_year",
+    ]
     rest = [c for c in combined.columns if c not in first]
     combined = (
         combined[first + rest].sort_values(["series_id", "ds"]).reset_index(drop=True)
