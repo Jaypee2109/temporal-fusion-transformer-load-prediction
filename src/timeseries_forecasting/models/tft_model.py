@@ -339,7 +339,7 @@ class TFTForecaster(BaseForecaster):
                 "series_id",
                 "group_id",
             ],  # series_id for normalizer, group_id for gap-aware windowing
-            static_categoricals=[],  # series_id already in group_ids, avoid duplication
+            static_categoricals=["series_id"],  # Node embeddings for node-specific patterns
             time_varying_known_categoricals=covariates[
                 "time_varying_known_categoricals"
             ],

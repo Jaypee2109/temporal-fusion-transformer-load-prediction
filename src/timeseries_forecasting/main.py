@@ -792,76 +792,74 @@ def main():
     )
 
     # Run baseline models using combined dataset
-    print("\n" + "=" * 60)
-    print("Running Baseline Models (using combined preprocessed dataset)")
-    print("=" * 60)
-
-    run_baseline_from_combined(
-        arima_model,
-        combined_df,
-        baseline_series_id,
-        TEST_SIZE_RATIO,
-        data_source,
-        data_hash,
-    )
-    run_baseline_from_combined(
-        ets_model,
-        combined_df,
-        baseline_series_id,
-        TEST_SIZE_RATIO,
-        data_source,
-        data_hash,
-    )
-    run_baseline_from_combined(
-        rf_model,
-        combined_df,
-        baseline_series_id,
-        TEST_SIZE_RATIO,
-        data_source,
-        data_hash,
-    )
+    # print("\n" + "=" * 60)
+    # print("Running Baseline Models (using combined preprocessed dataset)")
+    # print("=" * 60)
+    #
+    # run_baseline_from_combined(
+    #    arima_model,
+    #    combined_df,
+    #    baseline_series_id,
+    #    TEST_SIZE_RATIO,
+    #    data_source,
+    #    data_hash,
+    # )
+    # run_baseline_from_combined(
+    #    ets_model,
+    #    combined_df,
+    #    baseline_series_id,
+    #    TEST_SIZE_RATIO,
+    #    data_source,
+    #    data_hash,
+    # )
+    # run_baseline_from_combined(
+    #    rf_model,
+    #    combined_df,
+    #    baseline_series_id,
+    #    TEST_SIZE_RATIO,
+    #    data_source,
+    #    data_hash,
+    # )
 
     ## 4. Run TFT (global multi-series model)
-    # print("\n" + "=" * 80)
-    # print("Running TFT (Temporal Fusion Transformer) - Global Multi-Series Model")
-    # print("=" * 80)
+    print("\n" + "=" * 80)
+    print("Running TFT (Temporal Fusion Transformer) - Global Multi-Series Model")
+    print("=" * 80)
 
+    tft_model = TFTForecaster(
+        max_encoder_length=TFT_MAX_ENCODER_LENGTH,
+        max_prediction_length=TFT_MAX_PREDICTION_LENGTH,
+        hidden_size=TFT_HIDDEN_SIZE,
+        attention_head_size=TFT_ATTENTION_HEAD_SIZE,
+        dropout=TFT_DROPOUT,
+        hidden_continuous_size=TFT_HIDDEN_CONTINUOUS_SIZE,
+        learning_rate=TFT_LEARNING_RATE,
+        batch_size=TFT_BATCH_SIZE,
+        max_epochs=TFT_MAX_EPOCHS,
+        patience=TFT_PATIENCE,
+        random_state=RANDOM_STATE,
+        use_lag_features=TFT_USE_LAG_FEATURES,
+        use_future_weather=TFT_USE_FUTURE_WEATHER,
+    )
 
-#
-# tft_model = TFTForecaster(
-#    max_encoder_length=TFT_MAX_ENCODER_LENGTH,
-#    max_prediction_length=TFT_MAX_PREDICTION_LENGTH,
-#    hidden_size=TFT_HIDDEN_SIZE,
-#    attention_head_size=TFT_ATTENTION_HEAD_SIZE,
-#    dropout=TFT_DROPOUT,
-#    hidden_continuous_size=TFT_HIDDEN_CONTINUOUS_SIZE,
-#    learning_rate=TFT_LEARNING_RATE,
-#    batch_size=TFT_BATCH_SIZE,
-#    max_epochs=TFT_MAX_EPOCHS,
-#    patience=TFT_PATIENCE,
-#    random_state=RANDOM_STATE,
-#    use_lag_features=TFT_USE_LAG_FEATURES,
-#    use_future_weather=TFT_USE_FUTURE_WEATHER,
-# )
-#
-# tft_results = run_global_model(
-#    model=tft_model,
-#    df=combined_df,
-#    test_size_ratio=TEST_SIZE_RATIO,
-#    data_source=data_source,
-#    data_hash=data_hash,
-#    series_ids=series_ids,
-# )
-#
-# print("\n" + "=" * 80)
-# print("TFT Results Summary:")
-# print("=" * 80)
-# for series_id, (metrics, _) in tft_results.items():
-#    print(
-#        f"{series_id}: MAE={metrics.get('MAE', 0):.2f}, "
-#        f"RMSE={metrics.get('RMSE', 0):.2f}, "
-#        f"MAPE={metrics.get('MAPE', 0):.2f}%"
-#    )
+    tft_results = run_global_model(
+        model=tft_model,
+        df=combined_df,
+        test_size_ratio=TEST_SIZE_RATIO,
+        data_source=data_source,
+        data_hash=data_hash,
+        series_ids=series_ids,
+    )
+
+    print("\n" + "=" * 80)
+    print("TFT Results Summary:")
+    print("=" * 80)
+    for series_id, (metrics, _) in tft_results.items():
+        print(
+            f"{series_id}: MAE={metrics.get('MAE', 0):.2f}, "
+            f"RMSE={metrics.get('RMSE', 0):.2f}, "
+            f"MAPE={metrics.get('MAPE', 0):.2f}%"
+        )
 
 
 if __name__ == "__main__":
