@@ -1,6 +1,5 @@
 from pathlib import Path
-from typing import Tuple, Union
-from typing import Iterable, Optional, Tuple
+from typing import Iterable, Optional, Tuple, Union
 import pandas as pd
 
 
