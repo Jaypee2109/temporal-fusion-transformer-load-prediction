@@ -41,6 +41,14 @@ from timeseries_forecasting.utils.data_utils import (
 )
 from timeseries_forecasting.evaluation.evaluation import evaluate_forecast
 
+# New modular evaluation pipeline
+from timeseries_forecasting.evaluation import (
+    Evaluator,
+    EvaluationConfig,
+    MLflowEvaluationLogger,
+    get_adapter,
+)
+
 from timeseries_forecasting.models.base_model import BaseForecaster
 from timeseries_forecasting.models.arima_model import ArimaForecaster
 from timeseries_forecasting.models.ets_model import ETSForecaster
@@ -50,6 +58,151 @@ from timeseries_forecasting.models.tft_model import TFTForecaster
 # Set global seeds for "safety"
 np.random.seed(RANDOM_STATE)
 random.seed(RANDOM_STATE)
+
+
+def run_baseline_evaluation(
+    model: BaseForecaster,
+    data: dict,
+    config: EvaluationConfig = None,
+) -> None:
+    """
+    Run comprehensive evaluation for baseline models (ARIMA, ETS, RF).
+
+    Uses the new modular evaluation pipeline to get per-horizon,
+    temporal, and error distribution metrics.
+
+    Args:
+        model: Trained baseline model
+        data: Data dict from model.prepare_data()
+        config: Evaluation configuration (defaults to production config for test-only)
+    """
+    # Baseline models only have train/test (no val)
+    config = config or EvaluationConfig.default_production()
+    # Override splits for baseline models (no validation)
+    config = EvaluationConfig(
+        splits=["train", "test"],
+        point_metrics=config.point_metrics,
+        quantile_metrics=[],  # Baseline models don't have quantiles
+        horizons=config.horizons,
+        temporal=config.temporal,
+        quantiles=None,
+        per_series=False,  # Single series
+        aggregate_fn=config.aggregate_fn,
+    )
+
+    evaluator = Evaluator(config)
+
+    try:
+        adapter = get_adapter(model.get_name())
+    except ValueError:
+        print(f"  No adapter for {model.get_name()}, skipping comprehensive eval")
+        return
+
+    print("\nRunning comprehensive evaluation...")
+
+    # Collect predictions for each split
+    all_predictions = []
+    for split in config.splits:
+        if split == "val" and not adapter.supports_val_predictions():
+            continue
+        if split == "train" and not adapter.supports_train_predictions():
+            continue
+
+        try:
+            pred_result = adapter.get_predictions(model, data, split, series_id=None)
+            if len(pred_result) > 0:
+                evaluator.add_predictions(split, pred_result)
+                all_predictions.append(pred_result)
+        except Exception as e:
+            print(f"  Warning: Could not get {split} predictions: {e}")
+
+    # Run evaluation
+    eval_result = evaluator.evaluate(
+        model_name=model.get_name(),
+        model_params=model.get_params(),
+    )
+
+    # Log to MLflow
+    logger = MLflowEvaluationLogger()
+    logger.log(eval_result)
+    logger.log_artifact(eval_result)
+    logger.log_metrics_csv(eval_result)  # CSV for easy analysis
+
+    # Log raw predictions and error analysis
+    if all_predictions:
+        logger.log_predictions(all_predictions)
+        logger.log_error_analysis(all_predictions)
+
+    # Print summary
+    print("\n" + "-" * 40)
+    print("Comprehensive Evaluation Summary")
+    print("-" * 40)
+    print(eval_result.summary())
+
+
+def run_comprehensive_evaluation(
+    model: TFTForecaster,
+    data: dict,
+    series_ids: list,
+    config: EvaluationConfig = None,
+) -> None:
+    """
+    Run comprehensive evaluation using the new modular pipeline.
+
+    This evaluates on train/val/test splits with per-series breakdown
+    and logs all metrics to MLflow.
+
+    Args:
+        model: Trained TFT model
+        data: Data dict from model.prepare_data()
+        series_ids: List of series IDs to evaluate
+        config: Evaluation configuration (defaults to comprehensive)
+    """
+    config = config or EvaluationConfig.default_comprehensive()
+    evaluator = Evaluator(config)
+    adapter = get_adapter(model.get_name())
+
+    print("\nRunning comprehensive evaluation...")
+
+    # Collect predictions for each split and series
+    all_predictions = []
+    for split in config.splits:
+        if split == "val" and not adapter.supports_val_predictions():
+            continue
+
+        for series_id in series_ids:
+            try:
+                pred_result = adapter.get_predictions(model, data, split, series_id)
+                if len(pred_result) > 0:
+                    evaluator.add_predictions(split, pred_result)
+                    all_predictions.append(pred_result)
+            except Exception as e:
+                print(
+                    f"  Warning: Could not get {split} predictions for {series_id}: {e}"
+                )
+
+    # Run evaluation
+    eval_result = evaluator.evaluate(
+        model_name=model.get_name(),
+        model_params=model.get_params(),
+    )
+
+    # Log to MLflow
+    logger = MLflowEvaluationLogger()
+    logger.log(eval_result)
+    logger.log_artifact(eval_result)
+    logger.log_metrics_csv(eval_result)  # CSV for easy analysis
+
+    # Log raw predictions and error analysis
+    if all_predictions:
+        logger.log_predictions(all_predictions)
+        logger.log_error_analysis(all_predictions)
+
+    # Print summary
+    print("\n" + "=" * 60)
+    print("Comprehensive Evaluation Summary")
+    print("=" * 60)
+    print(eval_result.summary())
 
 
 def log_forecast_plot(y_test, y_pred, model_name):
@@ -162,6 +315,14 @@ def run_model(
 
         print("Metrics:", metrics)
         print(f"Fit time: {fit_duration:.2f}s, Predict time: {predict_duration:.2f}s")
+
+        # 8. Run comprehensive evaluation with new pipeline
+        # This adds train/test metrics, per-horizon analysis, temporal metrics
+        try:
+            run_baseline_evaluation(model, data)
+        except Exception as e:
+            print(f"Warning: Comprehensive evaluation failed: {e}")
+
         return metrics, y_pred
 
 
@@ -397,6 +558,13 @@ def run_global_model(
             total_predictions = sum(len(preds) for _, preds in results.values())
             mlflow.log_metric("total_predictions", total_predictions)
 
+        # 6. Run comprehensive evaluation with new pipeline
+        # This adds train/val metrics, per-horizon analysis, and quantile metrics
+        try:
+            run_comprehensive_evaluation(model, data, series_ids)
+        except Exception as e:
+            print(f"Warning: Comprehensive evaluation failed: {e}")
+
         print(f"\nGlobal training time: {fit_duration:.2f}s")
 
     return results
@@ -436,58 +604,58 @@ def main():
 
     # 3. Run traditional models (per-series)
     # Uncomment to run ARIMA, ETS, RF models:
-    # run_model(arima_model, series, TEST_SIZE_RATIO, data_path.name, data_hash)
-    # run_model(ets_model, series, TEST_SIZE_RATIO, data_path.name, data_hash)
-    # run_model(rf_model, series, TEST_SIZE_RATIO, data_path.name, data_hash)
+    run_model(arima_model, series, TEST_SIZE_RATIO, data_path.name, data_hash)
+    run_model(ets_model, series, TEST_SIZE_RATIO, data_path.name, data_hash)
+    run_model(rf_model, series, TEST_SIZE_RATIO, data_path.name, data_hash)
 
-    # 4. Run TFT (global multi-series model)
-    if COMBINED_DATA_PATH.exists():
-        print("\n" + "=" * 80)
-        print("Running TFT (Temporal Fusion Transformer) - Global Multi-Series Model")
-        print("=" * 80)
-        # Load combined dataset
-        combined_df = load_combined_dataset(COMBINED_DATA_PATH)
-        combined_hash = get_file_hash(COMBINED_DATA_PATH)
-        # Get unique series IDs
-        series_ids = sorted(combined_df["series_id"].unique())
-        print(f"Found {len(series_ids)} series: {series_ids}")
-        # Create TFT model
-        tft_model = TFTForecaster(
-            max_encoder_length=TFT_MAX_ENCODER_LENGTH,
-            max_prediction_length=TFT_MAX_PREDICTION_LENGTH,
-            hidden_size=TFT_HIDDEN_SIZE,
-            attention_head_size=TFT_ATTENTION_HEAD_SIZE,
-            dropout=TFT_DROPOUT,
-            hidden_continuous_size=TFT_HIDDEN_CONTINUOUS_SIZE,
-            learning_rate=TFT_LEARNING_RATE,
-            batch_size=TFT_BATCH_SIZE,
-            max_epochs=TFT_MAX_EPOCHS,
-            patience=TFT_PATIENCE,
-            random_state=RANDOM_STATE,
-            use_lag_features=TFT_USE_LAG_FEATURES,
-            use_future_weather=TFT_USE_FUTURE_WEATHER,
-        )
-        # Train and evaluate
-        tft_results = run_global_model(
-            model=tft_model,
-            df=combined_df,
-            test_size_ratio=TEST_SIZE_RATIO,
-            data_source=COMBINED_DATA_PATH.name,
-            data_hash=combined_hash,
-            series_ids=series_ids,
-        )
-        print("\n" + "=" * 80)
-        print("TFT Results Summary:")
-        print("=" * 80)
-        for series_id, (metrics, _) in tft_results.items():
-            print(
-                f"{series_id}: MAE={metrics.get('MAE', 0):.2f}, "
-                f"RMSE={metrics.get('RMSE', 0):.2f}, "
-                f"MAPE={metrics.get('MAPE', 0):.2f}%"
-            )
-    else:
-        print(f"\nWarning: Combined dataset not found at {COMBINED_DATA_PATH}")
-        print("Skipping TFT model. Run dashboard/data_combine.py first.")
+    ## 4. Run TFT (global multi-series model)
+    # if COMBINED_DATA_PATH.exists():
+    #    print("\n" + "=" * 80)
+    #    print("Running TFT (Temporal Fusion Transformer) - Global Multi-Series Model")
+    #    print("=" * 80)
+    #    # Load combined dataset
+    #    combined_df = load_combined_dataset(COMBINED_DATA_PATH)
+    #    combined_hash = get_file_hash(COMBINED_DATA_PATH)
+    #    # Get unique series IDs
+    #    series_ids = sorted(combined_df["series_id"].unique())
+    #    print(f"Found {len(series_ids)} series: {series_ids}")
+    #    # Create TFT model
+    #    tft_model = TFTForecaster(
+    #        max_encoder_length=TFT_MAX_ENCODER_LENGTH,
+    #        max_prediction_length=TFT_MAX_PREDICTION_LENGTH,
+    #        hidden_size=TFT_HIDDEN_SIZE,
+    #        attention_head_size=TFT_ATTENTION_HEAD_SIZE,
+    #        dropout=TFT_DROPOUT,
+    #        hidden_continuous_size=TFT_HIDDEN_CONTINUOUS_SIZE,
+    #        learning_rate=TFT_LEARNING_RATE,
+    #        batch_size=TFT_BATCH_SIZE,
+    #        max_epochs=TFT_MAX_EPOCHS,
+    #        patience=TFT_PATIENCE,
+    #        random_state=RANDOM_STATE,
+    #        use_lag_features=TFT_USE_LAG_FEATURES,
+    #        use_future_weather=TFT_USE_FUTURE_WEATHER,
+    #    )
+    #    # Train and evaluate
+    #    tft_results = run_global_model(
+    #        model=tft_model,
+    #        df=combined_df,
+    #        test_size_ratio=TEST_SIZE_RATIO,
+    #        data_source=COMBINED_DATA_PATH.name,
+    #        data_hash=combined_hash,
+    #        series_ids=series_ids,
+    #    )
+    #    print("\n" + "=" * 80)
+    #    print("TFT Results Summary:")
+    #    print("=" * 80)
+    #    for series_id, (metrics, _) in tft_results.items():
+    #        print(
+    #            f"{series_id}: MAE={metrics.get('MAE', 0):.2f}, "
+    #            f"RMSE={metrics.get('RMSE', 0):.2f}, "
+    #            f"MAPE={metrics.get('MAPE', 0):.2f}%"
+    #        )
+    # else:
+    #    print(f"\nWarning: Combined dataset not found at {COMBINED_DATA_PATH}")
+    #    print("Skipping TFT model. Run dashboard/data_combine.py first.")
 
 
 if __name__ == "__main__":

@@ -526,6 +526,114 @@ class TFTForecaster(BaseForecaster):
 
         return pred_series.sort_index()
 
+    def predict_with_quantiles(
+        self,
+        data: Dict[str, Any],
+        series_id: Optional[str] = None,
+        min_prediction_idx: Optional[int] = None,
+    ) -> pd.DataFrame:
+        """
+        Make predictions returning all quantiles for probabilistic evaluation.
+
+        Similar to predict() but returns a DataFrame with all 7 quantile columns
+        instead of just the median point prediction.
+
+        Args:
+            data: Dictionary from prepare_data()
+            series_id: Specific series to return predictions for. If None, returns all.
+            min_prediction_idx: Optional minimum time_idx for predictions.
+                               If None, uses test_cutoff_idx from data.
+
+        Returns:
+            DataFrame with columns: ds, series_id, q0.02, q0.1, q0.25, q0.5, q0.75, q0.9, q0.98
+            Index is datetime (ds column).
+        """
+        full_data = data["data"]
+        cutoff_idx = min_prediction_idx or data["test_cutoff_idx"]
+
+        # Create dataset for predictions
+        pred_dataset = TimeSeriesDataSet.from_dataset(
+            self.training_dataset,
+            full_data,
+            predict=True,
+            stop_randomization=True,
+            min_prediction_idx=cutoff_idx,
+        )
+
+        # Create dataloader
+        pred_dataloader = pred_dataset.to_dataloader(
+            train=False, batch_size=self.batch_size * 4, num_workers=0
+        )
+
+        # Make predictions with raw mode to get all quantiles
+        raw_predictions = self.model.predict(
+            pred_dataloader, mode="raw", return_index=True, return_x=True
+        )
+
+        # Extract quantile predictions: Shape (n_samples, pred_length, n_quantiles)
+        pred_quantiles = raw_predictions.output.prediction.cpu().numpy()
+        pred_index = raw_predictions.index
+        x_dict = raw_predictions.x
+
+        # Get quantile levels from the loss function
+        quantiles = self.model.loss.quantiles  # e.g., [0.02, 0.1, 0.25, 0.5, 0.75, 0.9, 0.98]
+
+        # Build lookup table
+        lookup = (
+            full_data[["group_id", "time_idx", "ds", "series_id"]]
+            .drop_duplicates(subset=["group_id", "time_idx"], keep="last")
+            .set_index(["group_id", "time_idx"])
+        )
+
+        # Build prediction rows with all quantiles
+        prediction_rows = []
+
+        for i in range(len(pred_index)):
+            group_id = pred_index.iloc[i]["group_id"]
+            decoder_time_idx = x_dict["decoder_time_idx"][i].cpu().numpy()
+
+            for j, time_idx in enumerate(decoder_time_idx):
+                if j < pred_quantiles.shape[1]:
+                    time_idx_int = int(time_idx)
+                    try:
+                        row = lookup.loc[(group_id, time_idx_int)]
+                        pred_row = {
+                            "ds": row["ds"],
+                            "series_id": row["series_id"],
+                            "time_idx": time_idx_int,
+                            "horizon_idx": j + 1,  # 1-indexed horizon
+                        }
+                        # Add all quantile values
+                        for q_idx, q in enumerate(quantiles):
+                            pred_row[f"q{q}"] = float(pred_quantiles[i, j, q_idx])
+                        prediction_rows.append(pred_row)
+                    except KeyError:
+                        pass
+
+        if len(prediction_rows) == 0:
+            return pd.DataFrame()
+
+        pred_df = pd.DataFrame(prediction_rows)
+
+        # Filter to specific series if requested
+        if series_id is not None:
+            pred_df = pred_df[pred_df["series_id"] == series_id].copy()
+
+        if len(pred_df) == 0:
+            return pd.DataFrame()
+
+        # Aggregate overlapping predictions using median for each quantile
+        quantile_cols = [f"q{q}" for q in quantiles]
+        agg_dict = {col: "median" for col in quantile_cols}
+        agg_dict["horizon_idx"] = "first"  # Keep first horizon (arbitrary for overlaps)
+
+        pred_df = pred_df.groupby("ds", as_index=False).agg(agg_dict)
+
+        # Set datetime index
+        pred_df = pred_df.set_index("ds").sort_index()
+
+        return pred_df
+
     def save_artifacts_for_mlflow(self, artifact_dir: str) -> None:
         """
         Save model artifacts to a directory for MLflow logging.
