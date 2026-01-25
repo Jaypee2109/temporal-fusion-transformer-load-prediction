@@ -345,7 +345,11 @@
       "roll_mean_3h",
       "roll_mean_6h",
       "roll_mean_24h",
-      "roll_mean_168h"
+      "roll_mean_168h",
+      "hour_sin",
+      "hour_cos",
+      "day_sin",
+      "day_cos"
     ],
     "total_missing_kWh_rows": 2551,
     "engineered_mode": "recompute",

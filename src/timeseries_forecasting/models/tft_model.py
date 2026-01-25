@@ -230,11 +230,10 @@ class TFTForecaster(BaseForecaster):
         if "Tag_Typ" in data.columns:
             time_varying_known_categoricals.append("Tag_Typ")
 
-        # Temporal features derived from timestamp (always known)
-        if "hour_of_day" in data.columns:
-            time_varying_known_reals.append("hour_of_day")
-        if "day_of_year" in data.columns:
-            time_varying_known_reals.append("day_of_year")
+        # Fourier temporal encoding (always known, preserves cyclicity)
+        for col in ["hour_sin", "hour_cos", "day_sin", "day_cos"]:
+            if col in data.columns:
+                time_varying_known_reals.append(col)
 
         # Weather features: known or unknown based on flag
         if self.use_future_weather:

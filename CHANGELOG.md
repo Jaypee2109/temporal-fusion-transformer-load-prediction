@@ -1,5 +1,40 @@
 # Changelog: Energy Load Forecasting Project
 
+## Feature Engineering (Performance Optimization)
+
+### Fourier Temporal Encoding
+- **Problem**: Raw `hour_of_day` (0-23) and `day_of_year` (1-366) have discontinuity issues for neural networks
+- **Solution**: Added Fourier encoding: `hour_sin`, `hour_cos`, `day_sin`, `day_cos`
+- **Formula**: `sin(2π * value / period)` and `cos(2π * value / period)`
+- **Benefit**: Preserves cyclicity (hour 23 ≈ hour 0, day 365 ≈ day 1)
+- **Files**: `dashboard/data_combine.py`, `src/timeseries_forecasting/models/tft_model.py`
+
+### Model-Specific Feature Handling
+- **TFT**: Uses Fourier features (`hour_sin/cos`, `day_sin/cos`) - better for attention-based learning
+- **RF**: Uses raw integers (`hour_of_day`, `day_of_year`) - tree splits handle discontinuity naturally
+- **Both models**: Use categorical `day_of_week` (1-7) and `day_type` (0-3)
+
+### Calendar Features Audit
+- **`day_of_week`** (1-7): Kept as categorical - each weekday has distinct patterns
+- **`day_type`** (0-3): Kept as categorical - excellent 4-level encoding:
+  - 0 = regular weekday
+  - 1 = weekend (Sat/Sun)
+  - 2 = pre-holiday
+  - 3 = holiday
+- **`month`**: Dropped - redundant with Fourier `day_sin/cos` (annual cycle)
+- **`is_weekend`**: Dropped - redundant with `day_type` categorical
+
+### Lagged Weather Features - Not Added
+- **Decision**: Skipped after analysis
+- **Rationale**: Temperature covariate already captures seasonal driver; lagged weather adds complexity without clear benefit for 72h forecast horizon
+
+### Weather Code Handling
+- **Type**: Categorical (0, 1, 2)
+- **Processing**: Converted to string for TFT embedding (`float → int → str`)
+- **Classification**: Known covariate when `TFT_USE_FUTURE_WEATHER=True`
+
+---
+
 ## Data Pipeline
 
 ### Segment Filtering (Fair Comparison)
@@ -231,3 +266,31 @@ python -m timeseries_forecasting.api.simulate_realtime --n-steps 10 --step-hours
 | `min_segment_hours` | 168 hours | Filter segments < 1 week |
 | `outlier_threshold` | 500 kWh | Catches sensor errors (max normal ~205 kWh) |
 | `TIME_IDX_EPOCH` | 2019-01-01 | Fixed reference for production |
+
+---
+
+## Feature Summary
+
+### Temporal Features
+| Feature | Type | TFT | RF | Notes |
+|---------|------|-----|-----|-------|
+| `hour_of_day` | int [0-23] | - | ✅ | Raw integer for tree splits |
+| `day_of_year` | int [1-366] | - | ✅ | Raw integer for tree splits |
+| `hour_sin/cos` | float [-1,1] | ✅ | - | Fourier encoding for cyclicity |
+| `day_sin/cos` | float [-1,1] | ✅ | - | Fourier encoding for cyclicity |
+
+### Calendar Features (Both Models)
+| Feature | Type | Values | Notes |
+|---------|------|--------|-------|
+| `day_of_week` | categorical | 1-7 | Mon(1) to Sun(7), ISO convention |
+| `day_type` | categorical | 0-3 | 0=weekday, 1=weekend, 2=pre-holiday, 3=holiday |
+
+### Weather Features
+| Feature | Type | TFT Classification | Notes |
+|---------|------|-------------------|-------|
+| `temperature_2m (°C)` | float | Known real* | Primary seasonal driver |
+| `cloud_cover (%)` | float | Known real* | Solar/heating proxy |
+| `wind_speed_100m (km/h)` | float | Known real* | HVAC load impact |
+| `weather_code` | categorical | Known cat* | 0/1/2 weather type |
+
+*Known if `TFT_USE_FUTURE_WEATHER=True` (weather forecasts available in production)
