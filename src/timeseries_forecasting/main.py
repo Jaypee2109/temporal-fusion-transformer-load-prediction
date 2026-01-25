@@ -363,6 +363,14 @@ def run_global_model(
 
     # Single MLflow run for global training
     with mlflow.start_run(run_name=f"{model_name}_Global"):
+        # Set tags for easy filtering in MLflow UI
+        mlflow.set_tags({
+            "model": model_name,
+            "node": "all",
+            "model_type": "deep_learning",
+            "multi_series": "true",
+        })
+
         # 1. Prepare data (all series together)
         print("Preparing multi-series data...")
         data = model.prepare_data(df, test_size_ratio)
@@ -496,6 +504,14 @@ def run_global_model(
 
             # Nested run for each series evaluation
             with mlflow.start_run(run_name=f"{model_name}_{series_id}", nested=True):
+                # Set tags for easy filtering
+                node_name = series_id.replace("_with_weather", "")
+                mlflow.set_tags({
+                    "model": model_name,
+                    "node": node_name,
+                    "model_type": "deep_learning",
+                })
+
                 # Predict for this series
                 predict_start = time.time()
                 y_pred = model.predict(data, series_id=series_id)
@@ -621,6 +637,14 @@ def run_baseline_from_combined(
 
     # Start MLflow Run
     with mlflow.start_run(run_name=f"{model_name}_{series_id}"):
+        # Set tags for easy filtering in MLflow UI
+        node_name = series_id.replace("_with_weather", "")
+        mlflow.set_tags({
+            "model": model_name,
+            "node": node_name,
+            "model_type": "baseline",
+        })
+
         # Create data dict in format expected by model
         # For ARIMA/ETS: just need train/test series
         # For RF: need to build features from series_df
