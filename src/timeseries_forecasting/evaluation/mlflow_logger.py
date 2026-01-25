@@ -355,41 +355,48 @@ class MLflowEvaluationLogger:
         model_name = result.model_name
 
         # Add split-level metrics
-        for split_name, split_metrics in result.splits.items():
+        for split_name, split_metrics in [
+            ("train", result.train_metrics),
+            ("val", result.val_metrics),
+            ("test", result.test_metrics),
+        ]:
+            if split_metrics is None:
+                continue
+
             row = {
                 "model": model_name,
                 "split": split_name,
                 "series_id": "all",
-                "n_samples": split_metrics.n_samples,
+                "n_samples": split_metrics.sample_count,
             }
 
             # Add all metrics
-            for metric_name, metric_val in split_metrics.metrics.items():
+            for metric_name, metric_val in split_metrics.overall_metrics.items():
                 row[metric_name] = metric_val.value
 
             rows.append(row)
 
             # Add per-series metrics if available
-            if split_metrics.per_series:
-                for series_id, series_metrics in split_metrics.per_series.items():
+            if split_metrics.per_series_metrics:
+                for series_metrics in split_metrics.per_series_metrics:
                     series_row = {
                         "model": model_name,
                         "split": split_name,
-                        "series_id": series_id,
-                        "n_samples": series_metrics.n_samples,
+                        "series_id": series_metrics.series_id,
+                        "n_samples": None,  # SeriesMetrics doesn't have sample_count
                     }
-                    for metric_name, metric_val in series_metrics.metrics.items():
+                    for metric_name, metric_val in series_metrics.overall_metrics.items():
                         series_row[metric_name] = metric_val.value
                     rows.append(series_row)
 
             # Add per-horizon metrics if available
-            if split_metrics.per_horizon:
-                for horizon, horizon_metrics in split_metrics.per_horizon.items():
+            if split_metrics.horizon_metrics:
+                for horizon_metrics in split_metrics.horizon_metrics:
                     horizon_row = {
                         "model": model_name,
                         "split": split_name,
-                        "series_id": f"horizon_{horizon}h",
-                        "n_samples": horizon_metrics.n_samples,
+                        "series_id": f"horizon_{horizon_metrics.horizon_hours}h",
+                        "n_samples": horizon_metrics.sample_count,
                     }
                     for metric_name, metric_val in horizon_metrics.metrics.items():
                         horizon_row[metric_name] = metric_val.value
@@ -401,22 +408,22 @@ class MLflowEvaluationLogger:
                     temporal_row = {
                         "model": model_name,
                         "split": split_name,
-                        "series_id": f"{temporal.dimension}_{temporal.value}",
-                        "n_samples": temporal.n_samples,
+                        "series_id": f"{temporal.dimension}_{temporal.category}",
+                        "n_samples": temporal.sample_count,
                     }
                     for metric_name, metric_val in temporal.metrics.items():
                         temporal_row[metric_name] = metric_val.value
                     rows.append(temporal_row)
 
         # Add aggregate metrics
-        if result.aggregate:
+        if result.aggregate_metrics:
             agg_row = {
                 "model": model_name,
                 "split": "aggregate",
                 "series_id": "all",
                 "n_samples": None,
             }
-            for metric_name, metric_val in result.aggregate.items():
+            for metric_name, metric_val in result.aggregate_metrics.items():
                 agg_row[metric_name] = metric_val.value
             rows.append(agg_row)
 

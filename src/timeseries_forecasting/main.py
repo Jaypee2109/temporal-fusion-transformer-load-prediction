@@ -38,6 +38,7 @@ from timeseries_forecasting.utils.data_utils import (
     load_time_series,
     get_file_hash,
     load_combined_dataset,
+    extract_series_from_combined,
 )
 from timeseries_forecasting.evaluation.evaluation import evaluate_forecast
 
@@ -570,21 +571,203 @@ def run_global_model(
     return results
 
 
+def run_baseline_from_combined(
+    model: BaseForecaster,
+    combined_df: pd.DataFrame,
+    series_id: str,
+    test_size_ratio: float,
+    data_source: str,
+    data_hash: str,
+):
+    """
+    Run a baseline model using data extracted from the combined dataset.
+
+    This ensures all models (baseline and TFT) use identical preprocessed data:
+    same outlier handling, same segment filtering, same train/test splits.
+
+    Args:
+        model: Baseline model instance (ARIMA, ETS, RF)
+        combined_df: Combined dataset from load_combined_dataset()
+        series_id: Which series to use (e.g., "node3_with_weather")
+        test_size_ratio: Ratio for test split
+        data_source: Name of data source for logging
+        data_hash: Hash of data file for versioning
+
+    Returns:
+        tuple: (metrics dict, predictions Series)
+    """
+    model_name = model.get_name()
+    print(f"\n=== {model_name} (from combined dataset) ===")
+
+    # Extract series data from combined dataset
+    series_data = extract_series_from_combined(combined_df, series_id, test_size_ratio)
+
+    # Start MLflow Run
+    with mlflow.start_run(run_name=f"{model_name}_{series_id}"):
+        # Create data dict in format expected by model
+        # For ARIMA/ETS: just need train/test series
+        # For RF: need to build features from series_df
+        if model_name == "RandomForest":
+            # RF needs feature matrices - build from series_df
+            series_df = series_data["series_df"]
+            val_cutoff = series_data["val_cutoff_idx"]
+            test_cutoff = series_data["test_cutoff_idx"]
+
+            # Get feature columns (lag/rolling features from combined dataset)
+            feature_cols = [
+                c for c in series_df.columns
+                if c.startswith("lag_") or c.startswith("roll_mean_")
+            ]
+
+            if not feature_cols:
+                print(f"  Warning: No lag/rolling features found, using default RF features")
+                # Fall back to building features from kWh
+                from timeseries_forecasting.features import build_rf_train_test
+                full_series = series_df.set_index("ds")["kWh"]
+                X_train, X_test, y_train, y_test = build_rf_train_test(
+                    full_series,
+                    lags=model.lags,
+                    rolling_windows=model.rolling_windows,
+                    test_size_ratio=test_size_ratio,
+                )
+                data = {
+                    "X_train": X_train,
+                    "X_test": X_test,
+                    "y_train": y_train,
+                    "y_test": y_test,
+                    "train_size": len(y_train),
+                    "test_size": len(y_test),
+                    "features_used": X_train.columns.tolist(),
+                }
+            else:
+                # Use pre-computed features from combined dataset
+                train_df = series_df[series_df["time_idx"] < val_cutoff].dropna(subset=feature_cols + ["kWh"])
+                test_df = series_df[series_df["time_idx"] >= test_cutoff].dropna(subset=feature_cols + ["kWh"])
+
+                X_train = train_df[feature_cols]
+                y_train = train_df["kWh"]
+                X_test = test_df[feature_cols]
+                y_test = test_df["kWh"]
+
+                # Set datetime index
+                X_train.index = train_df["ds"]
+                X_test.index = test_df["ds"]
+                y_train.index = train_df["ds"]
+                y_test.index = test_df["ds"]
+
+                data = {
+                    "X_train": X_train,
+                    "X_test": X_test,
+                    "y_train": y_train,
+                    "y_test": y_test,
+                    "train_size": len(y_train),
+                    "test_size": len(y_test),
+                    "features_used": feature_cols,
+                }
+        else:
+            # ARIMA/ETS just need train/test series
+            data = {
+                "train": series_data["train"],
+                "test": series_data["test"],
+                "train_size": series_data["train_size"],
+                "test_size": series_data["test_size"],
+                "features_used": ["kWh"],
+            }
+
+        # Log Parameters
+        params = model.get_params()
+        params["random_state"] = RANDOM_STATE
+        params["test_size_ratio"] = test_size_ratio
+        params["data_source"] = data_source
+        params["data_hash"] = data_hash
+        params["series_id"] = series_id
+        params["features_used"] = str(data["features_used"])
+        params["val_cutoff_idx"] = series_data["val_cutoff_idx"]
+        params["test_cutoff_idx"] = series_data["test_cutoff_idx"]
+
+        # Time series metadata
+        train_data = data.get("y_train") if "y_train" in data else data.get("train")
+        test_data_series = data.get("y_test") if "y_test" in data else data.get("test")
+        params["series_start"] = str(train_data.index[0])
+        params["series_end"] = str(test_data_series.index[-1])
+        params["series_freq"] = "H"
+        params["forecast_horizon"] = FORECAST_HORIZON
+
+        mlflow.log_params(params)
+
+        # Log data metrics
+        mlflow.log_metric("train_size", data["train_size"])
+        mlflow.log_metric("test_size", data["test_size"])
+        mlflow.log_metric("val_cutoff_idx", series_data["val_cutoff_idx"])
+        mlflow.log_metric("test_cutoff_idx", series_data["test_cutoff_idx"])
+
+        # Training data statistics
+        mlflow.log_metric("train_mean", float(train_data.mean()))
+        mlflow.log_metric("train_std", float(train_data.std()))
+        mlflow.log_metric("train_min", float(train_data.min()))
+        mlflow.log_metric("train_max", float(train_data.max()))
+
+        # Fit model
+        fit_start = time.time()
+        model.fit(data)
+        fit_duration = time.time() - fit_start
+        mlflow.log_metric("fit_time_seconds", fit_duration)
+
+        # Make predictions
+        predict_start = time.time()
+        y_pred = model.predict(data)
+        predict_duration = time.time() - predict_start
+        mlflow.log_metric("predict_time_seconds", predict_duration)
+
+        # Get test data for evaluation
+        y_test = data.get("y_test") if "y_test" in data else data.get("test")
+
+        # Evaluate
+        metrics = evaluate_forecast(y_test, y_pred)
+        mlflow.log_metrics({k.lower(): v for k, v in metrics.items()})
+
+        # Log plot
+        log_forecast_plot(y_test, y_pred, f"{model_name}_{series_id}")
+
+        print(f"Metrics: {metrics}")
+        print(f"Fit time: {fit_duration:.2f}s, Predict time: {predict_duration:.2f}s")
+
+        # Run comprehensive evaluation
+        try:
+            run_baseline_evaluation(model, data)
+        except Exception as e:
+            print(f"Warning: Comprehensive evaluation failed: {e}")
+
+        return metrics, y_pred
+
+
 def main():
     # Set the experiment name once
     mlflow.set_experiment("Load_Forecasting")
 
-    data_path = PROCESSED_DATA_DIR / "node3_with_weather.csv"
-    data_hash = get_file_hash(data_path)
+    # Load the combined dataset (preprocessed with outlier removal, segment filtering)
+    if not COMBINED_DATA_PATH.exists():
+        print(f"Error: Combined dataset not found at {COMBINED_DATA_PATH}")
+        print("Please run: python dashboard/data_combine.py first")
+        return
 
-    # 1. Load data
-    series = load_time_series(
-        data_path,
-        time_col="Date_Time",
-        value_col="kWh",
-    )
+    print("Loading combined dataset...")
+    combined_df = load_combined_dataset(COMBINED_DATA_PATH)
+    data_hash = get_file_hash(COMBINED_DATA_PATH)
+    data_source = COMBINED_DATA_PATH.name
 
-    # 2. Create model instances with their configurations
+    # Get available series
+    series_ids = sorted(combined_df["series_id"].unique())
+    print(f"Found {len(series_ids)} series: {series_ids}")
+
+    # Select which series to use for baseline models
+    # Default: use node3_with_weather (or first available if not found)
+    baseline_series_id = "node3_with_weather"
+    if baseline_series_id not in series_ids:
+        baseline_series_id = series_ids[0]
+        print(f"Using {baseline_series_id} for baseline models")
+
+    # Create model instances
     arima_model = ArimaForecaster(
         order=ARIMA_ORDER, seasonal_order=ARIMA_SEASONAL_ORDER
     )
@@ -602,11 +785,23 @@ def main():
         rolling_windows=RF_ROLLING_WINDOWS,
     )
 
-    # 3. Run traditional models (per-series)
-    # Uncomment to run ARIMA, ETS, RF models:
-    run_model(arima_model, series, TEST_SIZE_RATIO, data_path.name, data_hash)
-    run_model(ets_model, series, TEST_SIZE_RATIO, data_path.name, data_hash)
-    run_model(rf_model, series, TEST_SIZE_RATIO, data_path.name, data_hash)
+    # Run baseline models using combined dataset
+    print("\n" + "=" * 60)
+    print("Running Baseline Models (using combined preprocessed dataset)")
+    print("=" * 60)
+
+    run_baseline_from_combined(
+        arima_model, combined_df, baseline_series_id,
+        TEST_SIZE_RATIO, data_source, data_hash
+    )
+    run_baseline_from_combined(
+        ets_model, combined_df, baseline_series_id,
+        TEST_SIZE_RATIO, data_source, data_hash
+    )
+    run_baseline_from_combined(
+        rf_model, combined_df, baseline_series_id,
+        TEST_SIZE_RATIO, data_source, data_hash
+    )
 
     ## 4. Run TFT (global multi-series model)
     # if COMBINED_DATA_PATH.exists():

@@ -36,8 +36,23 @@ def load_time_series(
     time_col: Optional[str] = None,
     value_col: Optional[str] = None,
     freq: str = "h",
+    outlier_threshold: Optional[float] = 500.0,
 ) -> pd.Series:
+    """
+    Load a time series from CSV file.
 
+    Args:
+        path: Path to CSV file
+        time_col: Name of the datetime column (auto-detected if None)
+        value_col: Name of the value column (auto-detected if None)
+        freq: Frequency for reindexing (default: hourly)
+        outlier_threshold: Values above this threshold are replaced with NaN.
+            Set to None to disable outlier filtering. Default: 500.0
+            (consistent with data_combine.py preprocessing)
+
+    Returns:
+        pd.Series with datetime index
+    """
     path = Path(path)
     df = pd.read_csv(path)
 
@@ -86,20 +101,34 @@ def load_time_series(
     df[value_col] = pd.to_numeric(df[value_col], errors="coerce")
     df = df.dropna(subset=[value_col])
 
+    # Filter outliers (consistent with data_combine.py preprocessing)
+    if outlier_threshold is not None:
+        outlier_mask = df[value_col] > outlier_threshold
+        n_outliers = outlier_mask.sum()
+        if n_outliers > 0:
+            df.loc[outlier_mask, value_col] = float("nan")
+            print(f"Replaced {n_outliers} outliers (>{outlier_threshold}) with NaN")
+
     # return as series with fixed frequency (hourly)
     series = df[value_col].asfreq(freq)
     return series
 
 
 def train_test_split_series(
-    series: pd.Series, test_size: Union[int, float]
+    series: pd.Series, test_size: Union[int, float], dropna: bool = True
 ) -> Tuple[pd.Series, pd.Series]:
     """
     Time-based train/test split.
 
-    test_size:
-        - if float, treated as ratio (0 < test_size < 1)
-        - if int, treated as number of observations in the test set
+    Args:
+        series: Time series to split
+        test_size: If float, ratio (0 < test_size < 1). If int, number of observations.
+        dropna: If True, drop NaN values from both train and test sets.
+            This is required for models like ETS that can't handle missing values.
+            Default: True.
+
+    Returns:
+        Tuple of (train, test) series
     """
     n = len(series)
     if isinstance(test_size, float):
@@ -109,6 +138,11 @@ def train_test_split_series(
 
     train = series.iloc[:-test_len]
     test = series.iloc[-test_len:]
+
+    if dropna:
+        train = train.dropna()
+        test = test.dropna()
+
     return train, test
 
 
@@ -151,6 +185,78 @@ def load_combined_dataset(path: Union[str, Path]) -> pd.DataFrame:
         raise ValueError(f"Missing required columns: {missing_cols}")
 
     return df
+
+
+def extract_series_from_combined(
+    df: pd.DataFrame,
+    series_id: str,
+    test_size_ratio: float = 0.2,
+) -> dict:
+    """
+    Extract a single series from the combined dataset for baseline models.
+
+    This ensures baseline models (ARIMA, ETS, RF) use the same preprocessed data
+    as TFT: same outlier handling, same segment filtering, same train/test splits.
+
+    Args:
+        df: Combined dataset from load_combined_dataset()
+        series_id: Which series to extract (e.g., "node3_with_weather")
+        test_size_ratio: Fraction of data for test set (default: 0.2)
+
+    Returns:
+        Dict with:
+            - train: pd.Series of training data (kWh with datetime index)
+            - test: pd.Series of test data
+            - train_size, test_size: int counts
+            - features_used: list of feature names
+            - val_cutoff_idx, test_cutoff_idx: time_idx boundaries
+            - series_df: Full DataFrame for this series (for RF features)
+    """
+    # Filter for this series
+    series_df = df[df["series_id"] == series_id].copy()
+
+    if len(series_df) == 0:
+        raise ValueError(f"No data found for series_id: {series_id}")
+
+    # Drop rows with NaN kWh (gaps/outliers already handled by data_combine.py)
+    series_df = series_df.dropna(subset=["kWh"])
+
+    # Sort by time
+    series_df = series_df.sort_values("ds").reset_index(drop=True)
+
+    # Calculate split indices using time_idx (consistent with TFT)
+    n = len(series_df)
+    test_len = int(n * test_size_ratio)
+    val_len = int(n * test_size_ratio)  # Same size as test
+
+    # Get cutoff indices
+    test_cutoff_idx = series_df.iloc[-test_len]["time_idx"]
+    val_cutoff_idx = series_df.iloc[-(test_len + val_len)]["time_idx"]
+
+    # Split data
+    train_df = series_df[series_df["time_idx"] < val_cutoff_idx]
+    test_df = series_df[series_df["time_idx"] >= test_cutoff_idx]
+
+    # Extract kWh series with datetime index
+    train_series = train_df.set_index("ds")["kWh"]
+    test_series = test_df.set_index("ds")["kWh"]
+
+    # Get feature columns (for RF)
+    feature_cols = [
+        c for c in series_df.columns
+        if c not in ["series_id", "ds", "time_idx", "segment_id", "kWh"]
+    ]
+
+    return {
+        "train": train_series,
+        "test": test_series,
+        "train_size": len(train_series),
+        "test_size": len(test_series),
+        "features_used": feature_cols,
+        "val_cutoff_idx": val_cutoff_idx,
+        "test_cutoff_idx": test_cutoff_idx,
+        "series_df": series_df,
+    }
 
 
 def prepare_production_data(
