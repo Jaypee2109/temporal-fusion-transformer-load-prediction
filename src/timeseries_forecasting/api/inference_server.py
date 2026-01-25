@@ -56,12 +56,22 @@ class DataPoint(BaseModel):
     series_id: str = Field(..., description="Node identifier (e.g., 'node1_with_weather')")
     ds: str = Field(..., description="Timestamp in ISO format (e.g., '2021-01-15 14:00:00')")
     kWh: float = Field(..., description="Energy consumption in kWh")
-    Wochentag: Optional[float] = Field(None, description="Day of week (0=Monday, 6=Sunday)")
-    Tag_Typ: Optional[float] = Field(None, description="Day type (0=workday, 1=weekend, 2=holiday)")
+    # Calendar features - support both old German and new English names
+    day_of_week: Optional[float] = Field(None, description="Day of week (0=Monday, 6=Sunday)")
+    day_type: Optional[float] = Field(None, description="Day type (0=workday, 1=weekend, 2=holiday)")
+    # Old German names (backward compatibility)
+    Wochentag: Optional[float] = Field(None, description="[DEPRECATED: use day_of_week] Day of week")
+    Tag_Typ: Optional[float] = Field(None, description="[DEPRECATED: use day_type] Day type")
+    # Temporal features
+    hour_of_day: Optional[int] = Field(None, description="Hour of day (0-23)")
+    day_of_year: Optional[int] = Field(None, description="Day of year (1-366)")
+    # Weather features
     temperature_2m: Optional[float] = Field(None, alias="temperature_2m (°C)", description="Temperature in Celsius")
     cloud_cover: Optional[float] = Field(None, alias="cloud_cover (%)", description="Cloud cover percentage")
     wind_speed_100m: Optional[float] = Field(None, alias="wind_speed_100m (km/h)", description="Wind speed km/h")
-    Wetter: Optional[float] = Field(None, description="Weather category (0-2)")
+    weather_code: Optional[float] = Field(None, description="Weather category (0-2)")
+    # Old German name (backward compatibility)
+    Wetter: Optional[float] = Field(None, description="[DEPRECATED: use weather_code] Weather category")
 
     class Config:
         populate_by_name = True
@@ -163,24 +173,43 @@ def load_model(run_id: str, tracking_uri: Optional[str] = None) -> None:
 
 
 def prepare_input_dataframe(data: List[DataPoint]) -> pd.DataFrame:
-    """Convert request data to DataFrame with proper column names."""
+    """Convert request data to DataFrame with proper column names.
+
+    Supports both old German names and new English names for backward compatibility.
+    If both old and new names are provided, new names take precedence.
+    """
     records = []
     for point in data:
+        # Use new English names, fall back to old German names for backward compat
+        day_of_week_val = point.day_of_week if point.day_of_week is not None else point.Wochentag
+        day_type_val = point.day_type if point.day_type is not None else point.Tag_Typ
+        weather_code_val = point.weather_code if point.weather_code is not None else point.Wetter
+
         record = {
             "series_id": point.series_id,
             "ds": point.ds,
             "kWh": point.kWh,
-            "Wochentag": point.Wochentag,
-            "Tag_Typ": point.Tag_Typ,
+            # Use new English column names
+            "day_of_week": day_of_week_val,
+            "day_type": day_type_val,
+            "hour_of_day": point.hour_of_day,
+            "day_of_year": point.day_of_year,
             "temperature_2m (°C)": point.temperature_2m,
             "cloud_cover (%)": point.cloud_cover,
             "wind_speed_100m (km/h)": point.wind_speed_100m,
-            "Wetter": point.Wetter,
+            "weather_code": weather_code_val,
         }
         records.append(record)
 
     df = pd.DataFrame(records)
     df["ds"] = pd.to_datetime(df["ds"])
+
+    # Auto-compute temporal features if not provided
+    if df["hour_of_day"].isna().all():
+        df["hour_of_day"] = df["ds"].dt.hour
+    if df["day_of_year"].isna().all():
+        df["day_of_year"] = df["ds"].dt.dayofyear
+
     return df
 
 
@@ -342,21 +371,21 @@ async def get_model_info():
     if _model is None:
         raise HTTPException(status_code=503, detail="Model not loaded")
 
-    # Get feature lists
+    # Get feature lists (using new English names)
     features = {
         "static_categoricals": ["series_id", "group_id"],
-        "time_varying_known_categoricals": ["Wochentag", "Tag_Typ"],
-        "time_varying_known_reals": [],
+        "time_varying_known_categoricals": ["day_of_week", "day_type"],
+        "time_varying_known_reals": ["hour_of_day", "day_of_year"],
         "time_varying_unknown_reals": ["kWh"],
     }
 
     if _model_info.get("use_future_weather"):
-        features["time_varying_known_categoricals"].append("Wetter")
+        features["time_varying_known_categoricals"].append("weather_code")
         features["time_varying_known_reals"].extend([
             "temperature_2m (°C)", "cloud_cover (%)", "wind_speed_100m (km/h)"
         ])
     else:
-        features["time_varying_unknown_categoricals"] = ["Wetter"]
+        features["time_varying_unknown_categoricals"] = ["weather_code"]
         features["time_varying_unknown_reals"].extend([
             "temperature_2m (°C)", "cloud_cover (%)", "wind_speed_100m (km/h)"
         ])
@@ -383,13 +412,19 @@ async def get_required_features():
 
     return {
         "required": ["series_id", "ds", "kWh"],
-        "optional_calendar": ["Wochentag", "Tag_Typ"],
+        "optional_temporal": ["hour_of_day", "day_of_year"],  # Auto-computed if not provided
+        "optional_calendar": ["day_of_week", "day_type"],
         "optional_weather": [
             "temperature_2m (°C)",
             "cloud_cover (%)",
             "wind_speed_100m (km/h)",
-            "Wetter"
+            "weather_code"
         ],
+        "deprecated_names": {
+            "Wochentag": "day_of_week",
+            "Tag_Typ": "day_type",
+            "Wetter": "weather_code",
+        },
         "minimum_history_hours": _model_info["encoder_length"],
         "prediction_horizon_hours": _model_info["prediction_length"],
         "note": f"Provide at least {_model_info['encoder_length']} hours of historical data for predictions",
@@ -707,16 +742,27 @@ async def simulate_forecast_step(
                 "ds": str(row["ds"]),
                 "kWh": float(row["kWh"]) if pd.notna(row["kWh"]) else 0.0,
             }
-            for col, api_col in [
-                ("Wochentag", "Wochentag"),
-                ("Tag_Typ", "Tag_Typ"),
-                ("temperature_2m (°C)", "temperature_2m"),
-                ("cloud_cover (%)", "cloud_cover"),
-                ("wind_speed_100m (km/h)", "wind_speed_100m"),
-                ("Wetter", "Wetter"),
-            ]:
-                if col in row and pd.notna(row[col]):
-                    record[api_col] = float(row[col])
+            # Map data columns to API fields (support both old German and new English names)
+            col_mappings = [
+                # (data_col_new, data_col_old, api_field)
+                ("day_of_week", "Wochentag", "day_of_week"),
+                ("day_type", "Tag_Typ", "day_type"),
+                ("weather_code", "Wetter", "weather_code"),
+                ("hour_of_day", None, "hour_of_day"),
+                ("day_of_year", None, "day_of_year"),
+                ("temperature_2m (°C)", None, "temperature_2m"),
+                ("cloud_cover (%)", None, "cloud_cover"),
+                ("wind_speed_100m (km/h)", None, "wind_speed_100m"),
+            ]
+            for new_col, old_col, api_col in col_mappings:
+                # Try new name first, then old name
+                val = None
+                if new_col in row and pd.notna(row[new_col]):
+                    val = row[new_col]
+                elif old_col and old_col in row and pd.notna(row[old_col]):
+                    val = row[old_col]
+                if val is not None:
+                    record[api_col] = float(val) if not isinstance(val, int) else int(val)
             request_data.append(record)
 
         # Make forecast using dashboard endpoint

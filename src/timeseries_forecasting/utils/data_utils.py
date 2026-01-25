@@ -326,6 +326,10 @@ def prepare_production_data(
     # Create time_idx using the SAME epoch as training data
     df["time_idx"] = ((df["ds"] - TIME_IDX_EPOCH) / pd.Timedelta(hours=1)).astype(int)
 
+    # Add temporal features (matching data_combine.py)
+    df["hour_of_day"] = df["ds"].dt.hour           # [0-23]
+    df["day_of_year"] = df["ds"].dt.dayofyear      # [1-366]
+
     # Sort by series and time
     df = df.sort_values(["series_id", "ds"]).reset_index(drop=True)
 
@@ -359,7 +363,12 @@ def prepare_production_data(
     # Categorical columns - convert to strings after filling
     # Use forward-fill then backward-fill within each series to handle NaN values
     # This is safer than using "-1" which may not be in the encoder's vocabulary
-    for col in ["Wetter", "Wochentag", "Tag_Typ"]:
+    # Support both old German names and new English names for backward compatibility
+    categorical_cols = [
+        "weather_code", "day_of_week", "day_type",  # New English names
+        "Wetter", "Wochentag", "Tag_Typ",            # Old German names (backward compat)
+    ]
+    for col in categorical_cols:
         if col in df.columns:
             # Fill within each series to avoid cross-series leakage
             df[col] = df.groupby("series_id")[col].transform(

@@ -98,19 +98,31 @@ def prepare_request_data(df: pd.DataFrame) -> list:
             "kWh": float(row["kWh"]) if pd.notna(row["kWh"]) else 0.0,
         }
 
-        # Add optional fields
-        if "Wochentag" in row and pd.notna(row["Wochentag"]):
-            record["Wochentag"] = float(row["Wochentag"])
-        if "Tag_Typ" in row and pd.notna(row["Tag_Typ"]):
-            record["Tag_Typ"] = float(row["Tag_Typ"])
+        # Add optional fields - support both old German and new English names
+        # Calendar features (prefer new names)
+        day_of_week = row.get("day_of_week") if pd.notna(row.get("day_of_week")) else row.get("Wochentag")
+        if pd.notna(day_of_week):
+            record["day_of_week"] = float(day_of_week)
+        day_type = row.get("day_type") if pd.notna(row.get("day_type")) else row.get("Tag_Typ")
+        if pd.notna(day_type):
+            record["day_type"] = float(day_type)
+
+        # Temporal features
+        if "hour_of_day" in row and pd.notna(row["hour_of_day"]):
+            record["hour_of_day"] = int(row["hour_of_day"])
+        if "day_of_year" in row and pd.notna(row["day_of_year"]):
+            record["day_of_year"] = int(row["day_of_year"])
+
+        # Weather features
         if "temperature_2m (°C)" in row and pd.notna(row["temperature_2m (°C)"]):
             record["temperature_2m"] = float(row["temperature_2m (°C)"])
         if "cloud_cover (%)" in row and pd.notna(row["cloud_cover (%)"]):
             record["cloud_cover"] = float(row["cloud_cover (%)"])
         if "wind_speed_100m (km/h)" in row and pd.notna(row["wind_speed_100m (km/h)"]):
             record["wind_speed_100m"] = float(row["wind_speed_100m (km/h)"])
-        if "Wetter" in row and pd.notna(row["Wetter"]):
-            record["Wetter"] = float(row["Wetter"])
+        weather_code = row.get("weather_code") if pd.notna(row.get("weather_code")) else row.get("Wetter")
+        if pd.notna(weather_code):
+            record["weather_code"] = float(weather_code)
 
         records.append(record)
 

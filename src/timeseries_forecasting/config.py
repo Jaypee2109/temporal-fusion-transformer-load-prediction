@@ -45,6 +45,13 @@ RF_LAGS = [1, 2, 3, 24, 25, 26]  # previous hours and same hour previous day
 RF_ROLLING_WINDOWS = [8, 24]  # short-term and daily rolling means
 RF_N_ESTIMATORS = 200
 
+# Random Forest fair comparison settings
+# When fair_mode=True, excludes lag features for fair comparison with TFT's multi-horizon forecasts
+RF_FAIR_MODE = True  # Exclude lag features (oracle information) for fair comparison
+RF_USE_TEMPORAL_FEATURES = True  # hour_of_day, day_of_year
+RF_USE_CALENDAR_FEATURES = True  # day_of_week, day_type
+RF_USE_WEATHER_FEATURES = True   # temperature, cloud_cover, wind_speed, weather_code
+
 # Temporal Fusion Transformer (TFT) settings
 TFT_MAX_ENCODER_LENGTH = 24 * 14  # 14 days of hourly history
 TFT_MAX_PREDICTION_LENGTH = FORECAST_HORIZON  # Use same horizon as other models

@@ -31,6 +31,13 @@ EXPECTED_COLS = [
     "Wetter",
 ]
 
+# Rename German columns to English
+COLUMN_RENAME = {
+    "Wochentag": "day_of_week",
+    "Tag_Typ": "day_type",
+    "Wetter": "weather_code",
+}
+
 ENGINEERED_COLS = [
     "lag_1h",
     "lag_24h",
@@ -41,11 +48,17 @@ ENGINEERED_COLS = [
     "roll_mean_168h",
 ]
 
+# Temporal features extracted from timestamp
+TEMPORAL_COLS = [
+    "hour_of_day",   # [0-23]
+    "day_of_year",   # [1-366]
+]
+
 WEATHER_COLS = [
     "temperature_2m (°C)",
     "cloud_cover (%)",
     "wind_speed_100m (km/h)",
-    "Wetter",
+    "weather_code",  # Renamed from "Wetter"
 ]
 
 
@@ -224,6 +237,9 @@ def read_and_prepare_one(
     # Drop raw time col
     df = df.drop(columns=["Date_Time"])
 
+    # Rename German columns to English
+    df = df.rename(columns=COLUMN_RENAME)
+
     # Add series_id
     df["series_id"] = name
 
@@ -258,12 +274,12 @@ def read_and_prepare_one(
         if fill_weather == "ffill":
             df[WEATHER_COLS] = df[WEATHER_COLS].ffill()
         elif fill_weather == "interpolate":
-            # numeric cols interpolate; categorical (Wetter) will remain NaN unless ffilled
-            numeric_weather = [c for c in WEATHER_COLS if c != "Wetter"]
+            # numeric cols interpolate; categorical (weather_code) will remain NaN unless ffilled
+            numeric_weather = [c for c in WEATHER_COLS if c != "weather_code"]
             df[numeric_weather] = df[numeric_weather].interpolate(
                 limit_direction="both"
             )
-            df["Wetter"] = df["Wetter"].ffill()
+            df["weather_code"] = df["weather_code"].ffill()
         else:
             raise ValueError(f"Unknown fill_weather={fill_weather}")
 
@@ -289,6 +305,11 @@ def read_and_prepare_one(
     # Using a global origin ensures time_idx is consistent across training and production
     df = df.sort_values("ds").reset_index(drop=True)
     df["time_idx"] = ((df["ds"] - TIME_IDX_EPOCH) / pd.Timedelta(hours=1)).astype(int)
+
+    # Add temporal features extracted from timestamp
+    # These are useful since ds is dropped and time_idx doesn't directly encode cyclical patterns
+    df["hour_of_day"] = df["ds"].dt.hour           # [0-23]
+    df["day_of_year"] = df["ds"].dt.dayofyear      # [1-366]
 
     # Add segment_id for continuous observed kWh spans
     df = add_observed_segments(df)
@@ -349,8 +370,8 @@ def main(
 
     combined = pd.concat(frames, ignore_index=True)
 
-    # Reorder columns
-    first = ["series_id", "ds", "time_idx", "segment_id", "kWh"]
+    # Reorder columns - put identifiers and temporal features first
+    first = ["series_id", "ds", "time_idx", "segment_id", "kWh", "hour_of_day", "day_of_year"]
     rest = [c for c in combined.columns if c not in first]
     combined = (
         combined[first + rest].sort_values(["series_id", "ds"]).reset_index(drop=True)

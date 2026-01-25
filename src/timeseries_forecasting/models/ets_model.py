@@ -66,6 +66,21 @@ class ETSForecaster(BaseForecaster):
         return forecast
 
     def predict_in_sample(self, start=None, end=None) -> pd.Series:
+        """
+        Get in-sample fitted values.
+
+        Note: ExponentialSmoothing uses `fittedvalues` for in-sample predictions,
+        not `predict()` which is for out-of-sample forecasting.
+        """
         if self.results_ is None:
             raise RuntimeError("Model must be fitted before predicting.")
-        return self.results_.predict(start=start, end=end)
+        # Use fittedvalues for in-sample predictions (not predict())
+        fitted = self.results_.fittedvalues
+        if start is not None or end is not None:
+            # Slice if bounds are provided
+            if start is None:
+                start = 0
+            if end is None:
+                end = len(fitted)
+            fitted = fitted.iloc[start:end]
+        return fitted

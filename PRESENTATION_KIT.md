@@ -8,11 +8,17 @@ dsai-grp1/
 │   ├── main.py              ← Entry point (training + evaluation)
 │   ├── config.py            ← All hyperparameters
 │   ├── models/
-│   │   ├── tft_model.py     ← TFT implementation (749 lines)
+│   │   ├── tft_model.py     ← TFT implementation
 │   │   ├── arima_model.py   ← SARIMA baseline
 │   │   ├── ets_model.py     ← Holt-Winters baseline
 │   │   └── rf_model.py      ← Random Forest baseline
-│   ├── evaluation/          ← MAE, RMSE, MAPE
+│   ├── evaluation/          ← Modular evaluation pipeline
+│   │   ├── config.py        ← EvaluationConfig, HorizonConfig
+│   │   ├── containers.py    ← PredictionResult, EvaluationResult
+│   │   ├── evaluator.py     ← Core Evaluator engine
+│   │   ├── mlflow_logger.py ← Structured MLflow logging
+│   │   ├── adapters.py      ← Model-specific prediction extractors
+│   │   └── metrics/         ← MetricRegistry (plugin pattern)
 │   └── utils/data_utils.py  ← Data loading + production prep
 ├── dashboard/
 │   └── data_combine.py      ← Multi-series data pipeline
@@ -28,8 +34,9 @@ dsai-grp1/
 |--------|--------|
 | **Dataset** | 73,512 hourly observations, 3 energy meters (nodes), 2019-2021 |
 | **Target** | `kWh` (hourly energy consumption) |
-| **Calendar** | `Wochentag` (day-of-week), `Tag_Typ` (workday/weekend/holiday) |
-| **Weather** | Temperature, cloud cover, wind speed, weather category |
+| **Temporal** | `hour_of_day` [0-23], `day_of_year` [1-366] - cyclical patterns |
+| **Calendar** | `day_of_week` (0=Mon, 6=Sun), `day_type` (workday/weekend/holiday) |
+| **Weather** | Temperature, cloud cover, wind speed, `weather_code` |
 | **Lag features** | 1h, 24h, 168h (optional, computed per-segment) |
 | **Rolling means** | 3h, 6h, 24h, 168h windows |
 | **Split** | 70% train / 10% val / 20% test (time-based, no shuffle) |
@@ -43,14 +50,18 @@ dsai-grp1/
 | `time_idx` | integer | Hours since 2019-01-01 00:00:00 (fixed epoch) |
 | `segment_id` | float | Continuous observation segment (NaN where kWh missing) |
 | `kWh` | float | Target: Energy consumption in kilowatt-hours |
-| `Wochentag` | float | Day of week (0=Monday, 6=Sunday) |
-| `Tag_Typ` | float | Day type (0=workday, 1=weekend, 2=holiday) |
+| `hour_of_day` | int | Hour of day [0-23] - cyclical pattern capture |
+| `day_of_year` | int | Day of year [1-366] - seasonal pattern capture |
+| `day_of_week` | float | Day of week (0=Monday, 6=Sunday) |
+| `day_type` | float | Day type (0=workday, 1=weekend, 2=holiday) |
 | `temperature_2m (°C)` | float | Air temperature at 2m height |
 | `cloud_cover (%)` | float | Cloud coverage percentage |
 | `wind_speed_100m (km/h)` | float | Wind speed at 100m height |
-| `Wetter` | float | Weather category code (0-2) |
+| `weather_code` | float | Weather category code (0-2) |
 | `lag_1h/24h/168h` | float | Lagged kWh values |
 | `roll_mean_3h/6h/24h/168h` | float | Rolling mean features |
+
+> **Note:** Column names were standardized to English (previously `Wochentag`, `Tag_Typ`, `Wetter`). The codebase supports both old German and new English names for backward compatibility.
 
 ### Leakage Prevention
 
@@ -156,22 +167,79 @@ MLflow Run: TFT_Global
 
 ## E) EVALUATION
 
+### Modular Evaluation Pipeline
+
+The evaluation module provides a configurable, extensible pipeline with:
+
+```python
+from timeseries_forecasting.evaluation import (
+    Evaluator, EvaluationConfig, MLflowEvaluationLogger, get_adapter
+)
+
+# Configure what to evaluate
+config = EvaluationConfig(
+    splits=["train", "val", "test"],
+    point_metrics=["mae", "rmse", "mape"],
+    quantile_metrics=["coverage", "calibration"],  # TFT only
+    horizons=HorizonConfig(horizons=[1, 6, 12, 24, 48, 72]),
+    per_series=True,
+)
+
+# Create evaluator and get predictions via model adapters
+evaluator = Evaluator(config)
+adapter = get_adapter("TFT")  # or "ARIMA", "ETS", "RF"
+```
+
 ### Metrics
 
-| Metric | Formula | Unit |
-|--------|---------|------|
-| MAE | mean(\|y_true - y_pred\|) | kWh |
-| RMSE | sqrt(mean((y_true - y_pred)²)) | kWh |
-| MAPE | mean(\|y_true - y_pred\| / \|y_true\|) × 100 | % |
+| Category | Metric | Description |
+|----------|--------|-------------|
+| **Point** | MAE | Mean Absolute Error (kWh) |
+| **Point** | RMSE | Root Mean Squared Error (kWh) |
+| **Point** | MAPE | Mean Absolute Percentage Error (%) |
+| **Point** | SMAPE | Symmetric MAPE (handles zeros) |
+| **Point** | MASE | Mean Absolute Scaled Error (scale-free) |
+| **Quantile** | Coverage | % actuals within prediction interval (80%, 90%, 96%) |
+| **Quantile** | Calibration | Quantile calibration error |
+| **Quantile** | PinballLoss | Proper scoring rule for quantiles |
+| **Specialized** | PeakLoadMAE | MAE during peak hours (10:00-18:00) |
+| **Specialized** | WorstDayMAE | Worst daily average MAE |
+| **Specialized** | RampError | MAE on hour-to-hour changes |
+
+### MLflow Metric Structure
+
+```
+test/MAE                              # Overall test MAE
+test/horizon_24h/MAE                  # MAE at 24h horizon
+test/series/node1_with_weather/MAE    # Per-series MAE
+train/MAE                             # Training set MAE
+val/MAE                               # Validation set MAE
+aggregate/MAE                         # Mean across all series
+```
 
 ### Baselines
 
-| Model | Type | Features |
-|-------|------|----------|
-| SARIMA | Statistical | Target only |
-| ETS | Statistical | Target only |
-| Random Forest | ML | Lag + rolling features |
-| **TFT** | Deep Learning | All (weather + calendar + lags) |
+| Model | Type | Features | Fair Mode |
+|-------|------|----------|-----------|
+| SARIMA | Statistical | Target only | N/A |
+| ETS | Statistical | Target only | N/A |
+| Random Forest | ML | Configurable (see below) | ✓ |
+| **TFT** | Deep Learning | All (weather + calendar + temporal) | N/A |
+
+#### Random Forest Fair Comparison Mode
+
+RF supports two modes controlled by `RF_FAIR_MODE` in `config.py`:
+
+| Mode | Features Used | Comparable to TFT? |
+|------|---------------|-------------------|
+| **Fair mode** (`RF_FAIR_MODE=True`) | `hour_of_day`, `day_of_year`, `day_of_week`, `day_type`, weather | ✓ Yes |
+| **Default mode** (`RF_FAIR_MODE=False`) | Above + `lag_*`, `roll_mean_*` (oracle features) | ✗ No |
+
+**Why fair mode matters:**
+- Default RF uses precomputed lag features containing actual historical kWh values
+- This is effectively 1-step-ahead prediction with oracle information
+- TFT predicts 72 hours ahead without access to actual values in the forecast window
+- Fair mode removes lag/rolling features so RF uses only information available at forecast time
 
 ### Methodology
 
@@ -212,10 +280,11 @@ MLflow Run: TFT_Global
 | Model | MAE | RMSE | MAPE | Notes |
 |-------|-----|------|------|-------|
 | **TFT** | 10.76 | 13.78 | 13.88% | 72h ahead, all 3 nodes |
-| Random Forest | 4.72 | 6.31 | 6.52% | 1-step, oracle lag features* |
+| Random Forest (fair) | TBD | TBD | TBD | Fair mode: temporal + weather features only |
+| Random Forest (default) | 4.72 | 6.31 | 6.52% | Oracle mode: includes lag features* |
 | SARIMA | 12.32 | 16.49 | 17.00% | Single node only |
 
-*RF uses precomputed lag features from actual values - not comparable for multi-step forecasting.
+*Default RF uses precomputed lag features from actual values - this is 1-step-ahead prediction, not comparable to TFT's 72h multi-horizon forecasting. Use `RF_FAIR_MODE=True` for fair comparison.
 
 ### Key Improvement: Node3
 - **Before segment filtering**: 29.10% MAPE (15 segments, many tiny)
@@ -335,7 +404,7 @@ mlflow ui  # → http://localhost:5000
 | **Time Period** | 2019-01-08 to 2021-10-25 (2.8 years) |
 | **Primary Model** | TFT (Temporal Fusion Transformer) |
 | **Baselines** | ARIMA, ETS, Random Forest |
-| **Features** | Weather + Calendar + Lag/Rolling |
+| **Features** | Weather + Calendar + Temporal (hour/day) + Lag/Rolling |
 | **Train/Val/Test** | 70% / 10% / 20% time-based split |
 | **Metrics** | MAE, RMSE, MAPE |
 | **Experiment Tracking** | MLflow |
@@ -346,15 +415,75 @@ mlflow ui  # → http://localhost:5000
 
 ## KEY FILES
 
-| File | Lines | Purpose |
-|------|-------|---------|
-| `main.py` | 495 | Training orchestrator, MLflow logging |
-| `config.py` | 63 | Centralized hyperparameters |
-| `tft_model.py` | 749 | TFT forecaster implementation |
-| `evaluation.py` | 49 | Metrics computation |
-| `data_combine.py` | 338 | Data preparation pipeline |
-| `data_utils.py` | 253 | Data loading utilities |
-| `base_model.py` | 60 | Abstract forecaster interface |
-| `arima_model.py` | 78 | SARIMA baseline |
-| `ets_model.py` | 72 | Holt-Winters baseline |
-| `rf_model.py` | 73 | Random Forest baseline |
+| File | Purpose |
+|------|---------|
+| `main.py` | Training orchestrator, MLflow logging |
+| `config.py` | Centralized hyperparameters |
+| `tft_model.py` | TFT forecaster implementation |
+| `data_combine.py` | Data preparation pipeline (column renaming, temporal features) |
+| `data_utils.py` | Data loading + production preparation utilities |
+| **evaluation/** | |
+| `evaluation/config.py` | EvaluationConfig, HorizonConfig, QuantileConfig |
+| `evaluation/containers.py` | PredictionResult, EvaluationResult data structures |
+| `evaluation/evaluator.py` | Core Evaluator engine |
+| `evaluation/mlflow_logger.py` | Structured MLflow logging |
+| `evaluation/adapters.py` | Model adapters (TFT, ARIMA, ETS, RF) |
+| `evaluation/metrics/` | MetricRegistry + point/quantile/specialized metrics |
+| **models/** | |
+| `models/base_model.py` | Abstract forecaster interface |
+| `models/arima_model.py` | SARIMA baseline |
+| `models/ets_model.py` | Holt-Winters baseline |
+| `models/rf_model.py` | Random Forest baseline |
+
+---
+
+## CHANGELOG
+
+### January 2026
+
+#### Column Naming Standardization
+- **Renamed German columns to English** for international consistency:
+  - `Wochentag` → `day_of_week`
+  - `Tag_Typ` → `day_type`
+  - `Wetter` → `weather_code`
+- **Backward compatibility maintained**: All models and API endpoints accept both naming conventions
+
+#### New Temporal Features
+- Added `hour_of_day` [0-23] to capture intra-day cyclical patterns
+- Added `day_of_year` [1-366] to capture seasonal patterns
+- These features are auto-computed from timestamps since `time_idx` is a continuous counter that doesn't encode cyclical patterns directly
+- TFT uses these as `time_varying_known_reals` (available in both encoder and decoder)
+
+#### Modular Evaluation Pipeline
+- **New evaluation module** (`src/timeseries_forecasting/evaluation/`) with:
+  - `EvaluationConfig`: Configurable what/how to evaluate
+  - `PredictionResult`/`EvaluationResult`: Typed data containers
+  - `Evaluator`: Core evaluation engine with per-horizon and per-series breakdown
+  - `MetricRegistry`: Plugin pattern for easy metric additions
+  - `MLflowEvaluationLogger`: Structured hierarchical MLflow logging
+  - Model adapters: `TFTAdapter`, `ARIMAAdapter`, `ETSAdapter`, `RandomForestAdapter`
+- **Fixed** `'EvaluationResult' object has no attribute 'splits'` error in MLflow logger
+- **Added specialized metrics**: PeakLoadMAE, WorstDayMAE, RampError (with RMSE/MAPE variants)
+
+#### Random Forest Fair Comparison Mode
+- **New `fair_mode` flag** in `rf_model.py` for apples-to-apples comparison with TFT
+- **Problem solved**: Default RF uses lag features (actual historical kWh values), which is oracle information not available for 72h ahead forecasting
+- **Config options** in `config.py`:
+  - `RF_FAIR_MODE = True` - Exclude lag/rolling features
+  - `RF_USE_TEMPORAL_FEATURES = True` - Include `hour_of_day`, `day_of_year`
+  - `RF_USE_CALENDAR_FEATURES = True` - Include `day_of_week`, `day_type`
+  - `RF_USE_WEATHER_FEATURES = True` - Include temperature, cloud cover, wind speed, weather_code
+- **One-hot encoding** added for categorical features (`day_of_week`, `day_type`, `weather_code`)
+- **New `get_feature_columns()` method** in `RandomForestForecaster` for dynamic feature selection
+
+#### ETS In-Sample Predictions Fix
+- **Fixed** `predict_in_sample()` method in `ets_model.py`
+- Changed from using `results.predict(start, end)` to `results.fittedvalues`
+- ExponentialSmoothing's `predict()` is for out-of-sample forecasting only
+- This fix resolves NaN values in ETS train set comprehensive evaluation metrics
+
+#### API Improvements
+- Updated `inference_server.py` schema with new English field names
+- Added `hour_of_day` and `day_of_year` to API request model
+- Auto-computation of temporal features if not provided in requests
+- Deprecated German field names with documentation warnings

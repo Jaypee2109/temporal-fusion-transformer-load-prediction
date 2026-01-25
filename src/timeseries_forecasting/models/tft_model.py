@@ -153,7 +153,11 @@ class TFTForecaster(BaseForecaster):
 
         # Categorical columns - convert to strings after filling
         # PyTorch Forecasting requires categorical variables to be string type
-        cat_cols = ["Wetter", "Wochentag", "Tag_Typ"]
+        # Support both old German names and new English names for backward compatibility
+        cat_cols = [
+            "weather_code", "day_of_week", "day_type",  # New English names
+            "Wetter", "Wochentag", "Tag_Typ",            # Old German names (backward compat)
+        ]
         for col in cat_cols:
             if col in df_clean.columns:
                 # Fill within each series to avoid cross-series leakage
@@ -214,14 +218,30 @@ class TFTForecaster(BaseForecaster):
         time_varying_unknown_categoricals = []
         time_varying_unknown_reals = []
 
-        # Calendar features are always known
+        # Calendar features are always known (support both naming conventions)
+        # New English names
+        if "day_of_week" in data.columns:
+            time_varying_known_categoricals.append("day_of_week")
+        if "day_type" in data.columns:
+            time_varying_known_categoricals.append("day_type")
+        # Old German names (backward compatibility)
         if "Wochentag" in data.columns:
             time_varying_known_categoricals.append("Wochentag")
         if "Tag_Typ" in data.columns:
             time_varying_known_categoricals.append("Tag_Typ")
 
+        # Temporal features derived from timestamp (always known)
+        if "hour_of_day" in data.columns:
+            time_varying_known_reals.append("hour_of_day")
+        if "day_of_year" in data.columns:
+            time_varying_known_reals.append("day_of_year")
+
         # Weather features: known or unknown based on flag
         if self.use_future_weather:
+            # New English name
+            if "weather_code" in data.columns:
+                time_varying_known_categoricals.append("weather_code")
+            # Old German name (backward compat)
             if "Wetter" in data.columns:
                 time_varying_known_categoricals.append("Wetter")
             if "temperature_2m (°C)" in data.columns:
@@ -231,6 +251,10 @@ class TFTForecaster(BaseForecaster):
             if "wind_speed_100m (km/h)" in data.columns:
                 time_varying_known_reals.append("wind_speed_100m (km/h)")
         else:
+            # New English name
+            if "weather_code" in data.columns:
+                time_varying_unknown_categoricals.append("weather_code")
+            # Old German name (backward compat)
             if "Wetter" in data.columns:
                 time_varying_unknown_categoricals.append("Wetter")
             if "temperature_2m (°C)" in data.columns:
@@ -259,6 +283,38 @@ class TFTForecaster(BaseForecaster):
             "time_varying_unknown_categoricals": time_varying_unknown_categoricals,
             "time_varying_unknown_reals": time_varying_unknown_reals,
         }
+
+    def _build_categorical_encoders(
+        self, data: pd.DataFrame, covariates: Dict[str, list]
+    ) -> Dict[str, NaNLabelEncoder]:
+        """
+        Build categorical encoders dynamically based on columns present in data.
+
+        This supports both old German names and new English names for backward compatibility.
+
+        Args:
+            data: DataFrame with columns to encode
+            covariates: Output from _get_covariate_lists()
+
+        Returns:
+            Dictionary mapping column names to NaNLabelEncoder instances
+        """
+        encoders = {
+            # Group identifiers always need encoders
+            "series_id": NaNLabelEncoder(add_nan=True),
+            "group_id": NaNLabelEncoder(add_nan=True),
+        }
+
+        # Add encoders for all categorical covariates that are present
+        all_categoricals = (
+            covariates["time_varying_known_categoricals"]
+            + covariates["time_varying_unknown_categoricals"]
+        )
+        for col in all_categoricals:
+            if col in data.columns:
+                encoders[col] = NaNLabelEncoder(add_nan=True)
+
+        return encoders
 
     def _create_training_dataset(self, data: pd.DataFrame) -> TimeSeriesDataSet:
         """
@@ -298,18 +354,7 @@ class TFTForecaster(BaseForecaster):
                 groups=["series_id"],
                 transformation="softplus",  # Normalize per station (subset of group_ids)
             ),
-            categorical_encoders={
-                "series_id": NaNLabelEncoder(
-                    add_nan=True
-                ),  # Handle unseen series in val/test
-                "group_id": NaNLabelEncoder(
-                    add_nan=True
-                ),  # Handle unseen segments in val/test
-                # Time-varying categoricals also need add_nan=True for production inference
-                "Wetter": NaNLabelEncoder(add_nan=True),
-                "Wochentag": NaNLabelEncoder(add_nan=True),
-                "Tag_Typ": NaNLabelEncoder(add_nan=True),
-            },
+            categorical_encoders=self._build_categorical_encoders(data, covariates),
             add_relative_time_idx=True,
             add_target_scales=True,
             add_encoder_length=True,
@@ -849,6 +894,10 @@ class TFTForecaster(BaseForecaster):
             (df["ds"] - TIME_IDX_EPOCH).dt.total_seconds() / 3600
         ).astype(int)
 
+        # Add temporal features (matching data_combine.py)
+        df["hour_of_day"] = df["ds"].dt.hour           # [0-23]
+        df["day_of_year"] = df["ds"].dt.dayofyear      # [1-366]
+
         # Sort by series and time
         df = df.sort_values(["series_id", "ds"]).reset_index(drop=True)
 
@@ -881,7 +930,12 @@ class TFTForecaster(BaseForecaster):
         # Categorical columns - convert to strings after filling
         # Use forward-fill then backward-fill within each series to handle NaN values
         # This is safer than using "-1" which may not be in the encoder's vocabulary
-        for col in ["Wetter", "Wochentag", "Tag_Typ"]:
+        # Support both old German names and new English names for backward compatibility
+        categorical_cols = [
+            "weather_code", "day_of_week", "day_type",  # New English names
+            "Wetter", "Wochentag", "Tag_Typ",            # Old German names (backward compat)
+        ]
+        for col in categorical_cols:
             if col in df.columns:
                 # Fill within each series to avoid cross-series leakage
                 df[col] = df.groupby("series_id")[col].transform(

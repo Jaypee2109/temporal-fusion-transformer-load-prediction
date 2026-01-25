@@ -9,8 +9,11 @@ from timeseries_forecasting.features import build_rf_train_test
 class RandomForestForecaster(BaseForecaster):
     """
     Feature-based forecaster using RandomForestRegressor.
-    For evaluation on a test set, we predict y one-step ahead
-    using precomputed lag/rolling features.
+
+    Supports two modes:
+    - Default mode (fair_mode=False): Uses lag/rolling features for best accuracy
+    - Fair mode (fair_mode=True): Excludes lag features for fair comparison with
+      multi-horizon models like TFT that don't have access to actual historical values
     """
 
     def __init__(
@@ -20,6 +23,10 @@ class RandomForestForecaster(BaseForecaster):
         n_jobs: int = -1,
         lags: Optional[List[int]] = None,
         rolling_windows: Optional[List[int]] = None,
+        fair_mode: bool = False,
+        use_temporal_features: bool = True,
+        use_calendar_features: bool = True,
+        use_weather_features: bool = True,
     ):
         self.model = RandomForestRegressor(
             n_estimators=n_estimators,
@@ -30,6 +37,10 @@ class RandomForestForecaster(BaseForecaster):
         self.random_state = random_state
         self.lags = lags or [1, 2, 3, 24, 25, 26]
         self.rolling_windows = rolling_windows or [8, 24]
+        self.fair_mode = fair_mode
+        self.use_temporal_features = use_temporal_features
+        self.use_calendar_features = use_calendar_features
+        self.use_weather_features = use_weather_features
 
     def get_name(self) -> str:
         return "RandomForest"
@@ -42,7 +53,52 @@ class RandomForestForecaster(BaseForecaster):
             "n_jobs": self.model.n_jobs,
             "lags": str(self.lags),
             "rolling_windows": str(self.rolling_windows),
+            "fair_mode": self.fair_mode,
+            "use_temporal_features": self.use_temporal_features,
+            "use_calendar_features": self.use_calendar_features,
+            "use_weather_features": self.use_weather_features,
         }
+
+    def get_feature_columns(self, available_columns: List[str]) -> List[str]:
+        """
+        Select features based on configuration.
+
+        Args:
+            available_columns: List of column names available in the dataset
+
+        Returns:
+            List of feature column names to use for training/prediction
+        """
+        features = []
+
+        # Lag/rolling features only if NOT in fair_mode
+        if not self.fair_mode:
+            features.extend([c for c in available_columns if c.startswith("lag_")])
+            features.extend([c for c in available_columns if c.startswith("roll_mean_")])
+
+        # Temporal features (known for all future timestamps)
+        if self.use_temporal_features:
+            for c in ["hour_of_day", "day_of_year"]:
+                if c in available_columns:
+                    features.append(c)
+
+        # Calendar features
+        if self.use_calendar_features:
+            for c in ["day_of_week", "day_type"]:
+                if c in available_columns:
+                    features.append(c)
+
+        # Weather features (assumes forecasts available)
+        if self.use_weather_features:
+            weather = [
+                "temperature_2m (°C)",
+                "cloud_cover (%)",
+                "wind_speed_100m (km/h)",
+                "weather_code",
+            ]
+            features.extend([c for c in weather if c in available_columns])
+
+        return features
 
     def prepare_data(self, series: pd.Series, test_size_ratio: float) -> Dict[str, Any]:
         X_train, X_test, y_train, y_test = build_rf_train_test(

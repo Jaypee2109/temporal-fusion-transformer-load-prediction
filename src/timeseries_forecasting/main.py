@@ -19,6 +19,10 @@ from timeseries_forecasting.config import (
     RF_LAGS,
     RF_ROLLING_WINDOWS,
     RF_N_ESTIMATORS,
+    RF_FAIR_MODE,
+    RF_USE_TEMPORAL_FEATURES,
+    RF_USE_CALENDAR_FEATURES,
+    RF_USE_WEATHER_FEATURES,
     TFT_MAX_ENCODER_LENGTH,
     TFT_MAX_PREDICTION_LENGTH,
     TFT_HIDDEN_SIZE,
@@ -613,16 +617,17 @@ def run_baseline_from_combined(
             val_cutoff = series_data["val_cutoff_idx"]
             test_cutoff = series_data["test_cutoff_idx"]
 
-            # Get feature columns (lag/rolling features from combined dataset)
-            feature_cols = [
-                c for c in series_df.columns
-                if c.startswith("lag_") or c.startswith("roll_mean_")
-            ]
+            # Get feature columns based on model configuration (fair_mode, etc.)
+            available_cols = series_df.columns.tolist()
+            feature_cols = model.get_feature_columns(available_cols)
 
             if not feature_cols:
-                print(f"  Warning: No lag/rolling features found, using default RF features")
+                print(
+                    f"  Warning: No features found for RF config, using default features"
+                )
                 # Fall back to building features from kWh
                 from timeseries_forecasting.features import build_rf_train_test
+
                 full_series = series_df.set_index("ds")["kWh"]
                 X_train, X_test, y_train, y_test = build_rf_train_test(
                     full_series,
@@ -641,19 +646,70 @@ def run_baseline_from_combined(
                 }
             else:
                 # Use pre-computed features from combined dataset
-                train_df = series_df[series_df["time_idx"] < val_cutoff].dropna(subset=feature_cols + ["kWh"])
-                test_df = series_df[series_df["time_idx"] >= test_cutoff].dropna(subset=feature_cols + ["kWh"])
+                # Identify categorical columns that need one-hot encoding
+                categorical_cols = [
+                    c for c in feature_cols
+                    if c in ["day_of_week", "day_type", "weather_code"]
+                ]
+                numeric_cols = [c for c in feature_cols if c not in categorical_cols]
 
-                X_train = train_df[feature_cols]
+                train_df = series_df[series_df["time_idx"] < val_cutoff].copy()
+                test_df = series_df[series_df["time_idx"] >= test_cutoff].copy()
+
+                # One-hot encode categorical features
+                if categorical_cols:
+                    # Combine for consistent encoding
+                    combined = pd.concat([train_df, test_df], ignore_index=False)
+                    encoded_dfs = []
+                    for col in categorical_cols:
+                        if col in combined.columns:
+                            dummies = pd.get_dummies(
+                                combined[col], prefix=col, dtype=float
+                            )
+                            encoded_dfs.append(dummies)
+
+                    if encoded_dfs:
+                        encoded = pd.concat(encoded_dfs, axis=1)
+                        # Split back
+                        train_encoded = encoded.iloc[:len(train_df)]
+                        test_encoded = encoded.iloc[len(train_df):]
+                        train_encoded.index = train_df.index
+                        test_encoded.index = test_df.index
+
+                        # Combine numeric + encoded features
+                        X_train = pd.concat(
+                            [train_df[numeric_cols], train_encoded], axis=1
+                        )
+                        X_test = pd.concat(
+                            [test_df[numeric_cols], test_encoded], axis=1
+                        )
+                        final_feature_cols = X_train.columns.tolist()
+                    else:
+                        X_train = train_df[numeric_cols]
+                        X_test = test_df[numeric_cols]
+                        final_feature_cols = numeric_cols
+                else:
+                    X_train = train_df[numeric_cols]
+                    X_test = test_df[numeric_cols]
+                    final_feature_cols = numeric_cols
+
                 y_train = train_df["kWh"]
-                X_test = test_df[feature_cols]
                 y_test = test_df["kWh"]
 
+                # Drop rows with NaN in features or target
+                valid_train = X_train.notna().all(axis=1) & y_train.notna()
+                valid_test = X_test.notna().all(axis=1) & y_test.notna()
+
+                X_train = X_train[valid_train]
+                y_train = y_train[valid_train]
+                X_test = X_test[valid_test]
+                y_test = y_test[valid_test]
+
                 # Set datetime index
-                X_train.index = train_df["ds"]
-                X_test.index = test_df["ds"]
-                y_train.index = train_df["ds"]
-                y_test.index = test_df["ds"]
+                X_train.index = train_df.loc[valid_train, "ds"]
+                X_test.index = test_df.loc[valid_test, "ds"]
+                y_train.index = train_df.loc[valid_train, "ds"]
+                y_test.index = test_df.loc[valid_test, "ds"]
 
                 data = {
                     "X_train": X_train,
@@ -662,7 +718,7 @@ def run_baseline_from_combined(
                     "y_test": y_test,
                     "train_size": len(y_train),
                     "test_size": len(y_test),
-                    "features_used": feature_cols,
+                    "features_used": final_feature_cols,
                 }
         else:
             # ARIMA/ETS just need train/test series
@@ -783,6 +839,10 @@ def main():
         random_state=RANDOM_STATE,
         lags=RF_LAGS,
         rolling_windows=RF_ROLLING_WINDOWS,
+        fair_mode=RF_FAIR_MODE,
+        use_temporal_features=RF_USE_TEMPORAL_FEATURES,
+        use_calendar_features=RF_USE_CALENDAR_FEATURES,
+        use_weather_features=RF_USE_WEATHER_FEATURES,
     )
 
     # Run baseline models using combined dataset
@@ -791,20 +851,32 @@ def main():
     print("=" * 60)
 
     run_baseline_from_combined(
-        arima_model, combined_df, baseline_series_id,
-        TEST_SIZE_RATIO, data_source, data_hash
+        arima_model,
+        combined_df,
+        baseline_series_id,
+        TEST_SIZE_RATIO,
+        data_source,
+        data_hash,
     )
     run_baseline_from_combined(
-        ets_model, combined_df, baseline_series_id,
-        TEST_SIZE_RATIO, data_source, data_hash
+        ets_model,
+        combined_df,
+        baseline_series_id,
+        TEST_SIZE_RATIO,
+        data_source,
+        data_hash,
     )
     run_baseline_from_combined(
-        rf_model, combined_df, baseline_series_id,
-        TEST_SIZE_RATIO, data_source, data_hash
+        rf_model,
+        combined_df,
+        baseline_series_id,
+        TEST_SIZE_RATIO,
+        data_source,
+        data_hash,
     )
 
     ## 4. Run TFT (global multi-series model)
-    # if COMBINED_DATA_PATH.exists():
+    #if COMBINED_DATA_PATH.exists():
     #    print("\n" + "=" * 80)
     #    print("Running TFT (Temporal Fusion Transformer) - Global Multi-Series Model")
     #    print("=" * 80)
@@ -848,7 +920,7 @@ def main():
     #            f"RMSE={metrics.get('RMSE', 0):.2f}, "
     #            f"MAPE={metrics.get('MAPE', 0):.2f}%"
     #        )
-    # else:
+    #else:
     #    print(f"\nWarning: Combined dataset not found at {COMBINED_DATA_PATH}")
     #    print("Skipping TFT model. Run dashboard/data_combine.py first.")
 

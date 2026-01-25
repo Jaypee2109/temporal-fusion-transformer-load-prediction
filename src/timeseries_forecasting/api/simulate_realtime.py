@@ -103,19 +103,27 @@ class RealtimeSimulator:
                 "kWh": float(row["kWh"]) if pd.notna(row["kWh"]) else 0.0,
             }
 
-            # Add optional fields
+            # Add optional fields - support both old German and new English names
             optional_fields = [
-                ("Wochentag", "Wochentag"),
-                ("Tag_Typ", "Tag_Typ"),
-                ("temperature_2m (°C)", "temperature_2m"),
-                ("cloud_cover (%)", "cloud_cover"),
-                ("wind_speed_100m (km/h)", "wind_speed_100m"),
-                ("Wetter", "Wetter"),
+                # (new_name, old_name, api_field)
+                ("day_of_week", "Wochentag", "day_of_week"),
+                ("day_type", "Tag_Typ", "day_type"),
+                ("weather_code", "Wetter", "weather_code"),
+                ("hour_of_day", None, "hour_of_day"),
+                ("day_of_year", None, "day_of_year"),
+                ("temperature_2m (°C)", None, "temperature_2m"),
+                ("cloud_cover (%)", None, "cloud_cover"),
+                ("wind_speed_100m (km/h)", None, "wind_speed_100m"),
             ]
 
-            for df_col, api_col in optional_fields:
-                if df_col in row and pd.notna(row[df_col]):
-                    record[api_col] = float(row[df_col])
+            for new_col, old_col, api_col in optional_fields:
+                val = None
+                if new_col in row and pd.notna(row[new_col]):
+                    val = row[new_col]
+                elif old_col and old_col in row and pd.notna(row[old_col]):
+                    val = row[old_col]
+                if val is not None:
+                    record[api_col] = float(val) if not isinstance(val, int) else int(val)
 
             records.append(record)
 
