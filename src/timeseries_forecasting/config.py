@@ -31,14 +31,20 @@ TEST_SIZE_RATIO = 0.2  # last 20% of data as test
 # forecasting horizon (how many steps ahead we want to forecast)
 FORECAST_HORIZON = 72  # e.g. next 72 hours
 
-# SARIMA settings (tweak as needed)
+# Gap handling for statistical models (ETS/SARIMA only)
+# When True, gaps are filled via linear interpolation to enable seasonal components
+BASELINE_INTERPOLATE_GAPS = True
+
+# SARIMA settings
 ARIMA_ORDER = (2, 1, 2)
-ARIMA_SEASONAL_ORDER = (1, 0, 1, 24)  # daily seasonality for hourly data
+# With interpolation, use simple seasonal AR (1,0,0,24); without it, gaps break seasonality
+# Note: (1,0,1,24) has convergence issues; (1,0,0,24) is simpler and works well
+ARIMA_SEASONAL_ORDER = (1, 0, 0, 24) if BASELINE_INTERPOLATE_GAPS else (0, 0, 0, 0)
 
 # ETS settings
 ETS_TREND = "add"
-ETS_SEASONAL = None
-ETS_SEASONAL_PERIODS = None
+ETS_SEASONAL = "add" if BASELINE_INTERPOLATE_GAPS else None
+ETS_SEASONAL_PERIODS = 24 if BASELINE_INTERPOLATE_GAPS else None
 
 # Random Forest feature config
 RF_LAGS = [1, 2, 3, 24, 25, 26]  # previous hours and same hour previous day

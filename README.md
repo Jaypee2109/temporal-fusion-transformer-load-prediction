@@ -71,6 +71,7 @@ The recommended architecture for production is a **server-client** setup:
 ### 3.1 Start the API Server
 
 **Terminal 1:**
+
 ```bash
 # Start the inference server with your trained model
 python -m timeseries_forecasting.api.inference_server --run-id <MLFLOW_RUN_ID>
@@ -80,6 +81,7 @@ python -m timeseries_forecasting.api.inference_server --run-id 7bcda47c87384298b
 ```
 
 The server will:
+
 - Load the TFT model once at startup (expensive operation done only once)
 - Serve predictions via REST API on `http://localhost:8000`
 - Provide interactive API docs at `http://localhost:8000/docs`
@@ -87,11 +89,13 @@ The server will:
 ### 3.2 Connect a Client
 
 **Terminal 2 (Example Python client):**
+
 ```bash
 python -m timeseries_forecasting.api.example_client
 ```
 
 **Or use curl/browser:**
+
 ```bash
 # Health check
 curl http://localhost:8000/health
@@ -107,15 +111,15 @@ curl -X POST "http://localhost:8000/dashboard/simulate?series_id=node1_with_weat
 
 ### 3.3 API Endpoints
 
-| Endpoint | Method | Description |
-|----------|--------|-------------|
-| `/health` | GET | Health check (model loaded, GPU status) |
-| `/model/info` | GET | Model configuration and metadata |
-| `/model/features` | GET | Required input features |
-| `/predict` | POST | Generate predictions with uncertainty |
-| `/dashboard/series` | GET | Available series for dropdown |
-| `/dashboard/forecast` | POST | Plotly-ready forecast data |
-| `/dashboard/simulate` | POST | Demo forecast using test data |
+| Endpoint              | Method | Description                             |
+| --------------------- | ------ | --------------------------------------- |
+| `/health`             | GET    | Health check (model loaded, GPU status) |
+| `/model/info`         | GET    | Model configuration and metadata        |
+| `/model/features`     | GET    | Required input features                 |
+| `/predict`            | POST   | Generate predictions with uncertainty   |
+| `/dashboard/series`   | GET    | Available series for dropdown           |
+| `/dashboard/forecast` | POST   | Plotly-ready forecast data              |
+| `/dashboard/simulate` | POST   | Demo forecast using test data           |
 
 ### 3.4 Response Format
 
@@ -195,17 +199,20 @@ This saves JSON files to `dashboard/data/` for dashboard integration.
 ## 6. Model Details
 
 ### Architecture
+
 - **Model**: Temporal Fusion Transformer (TFT)
 - **Encoder**: 336 hours (14 days of history)
 - **Decoder**: 72 hours (3-day forecast horizon)
 - **Quantiles**: 10%, 25%, 50%, 75%, 90% for uncertainty
 
 ### Features
+
 - **Static**: series_id, group_id
 - **Known Future**: hour, day_of_week, weather forecasts
 - **Target**: kWh (energy consumption)
 
 ### Data
+
 - 3 transformation stations in Hassfurt, Germany
 - Hourly data from 2019-2025
 - Weather data from OpenMeteo

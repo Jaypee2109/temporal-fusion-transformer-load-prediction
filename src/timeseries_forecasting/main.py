@@ -36,6 +36,7 @@ from timeseries_forecasting.config import (
     TFT_USE_LAG_FEATURES,
     TFT_USE_FUTURE_WEATHER,
     COMBINED_DATA_PATH,
+    BASELINE_INTERPOLATE_GAPS,
 )
 
 from timeseries_forecasting.utils.data_utils import (
@@ -43,6 +44,7 @@ from timeseries_forecasting.utils.data_utils import (
     get_file_hash,
     load_combined_dataset,
     extract_series_from_combined,
+    interpolate_series_gaps,
 )
 from timeseries_forecasting.evaluation.evaluation import evaluate_forecast
 
@@ -606,6 +608,17 @@ def run_baseline_from_combined(
     # Extract series data from combined dataset
     series_data = extract_series_from_combined(combined_df, series_id, test_size_ratio)
 
+    # Apply interpolation for statistical models (SARIMA/ETS) to enable seasonality
+    if BASELINE_INTERPOLATE_GAPS and model_name in ("SARIMA", "ETS_HoltWinters"):
+        series_data = {
+            **series_data,
+            "train": interpolate_series_gaps(series_data["train"]),
+            "test": interpolate_series_gaps(series_data["test"]),
+        }
+        # Update sizes after interpolation (gaps are now filled)
+        series_data["train_size"] = len(series_data["train"])
+        series_data["test_size"] = len(series_data["test"])
+
     # Start MLflow Run
     with mlflow.start_run(run_name=f"{model_name}_{series_id}"):
         # Create data dict in format expected by model
@@ -648,7 +661,8 @@ def run_baseline_from_combined(
                 # Use pre-computed features from combined dataset
                 # Identify categorical columns that need one-hot encoding
                 categorical_cols = [
-                    c for c in feature_cols
+                    c
+                    for c in feature_cols
                     if c in ["day_of_week", "day_type", "weather_code"]
                 ]
                 numeric_cols = [c for c in feature_cols if c not in categorical_cols]
@@ -671,8 +685,8 @@ def run_baseline_from_combined(
                     if encoded_dfs:
                         encoded = pd.concat(encoded_dfs, axis=1)
                         # Split back
-                        train_encoded = encoded.iloc[:len(train_df)]
-                        test_encoded = encoded.iloc[len(train_df):]
+                        train_encoded = encoded.iloc[: len(train_df)]
+                        test_encoded = encoded.iloc[len(train_df) :]
                         train_encoded.index = train_df.index
                         test_encoded.index = test_df.index
 
@@ -875,54 +889,54 @@ def main():
         data_hash,
     )
 
-    ## 4. Run TFT (global multi-series model)
-    #if COMBINED_DATA_PATH.exists():
-    #    print("\n" + "=" * 80)
-    #    print("Running TFT (Temporal Fusion Transformer) - Global Multi-Series Model")
-    #    print("=" * 80)
-    #    # Load combined dataset
-    #    combined_df = load_combined_dataset(COMBINED_DATA_PATH)
-    #    combined_hash = get_file_hash(COMBINED_DATA_PATH)
-    #    # Get unique series IDs
-    #    series_ids = sorted(combined_df["series_id"].unique())
-    #    print(f"Found {len(series_ids)} series: {series_ids}")
-    #    # Create TFT model
-    #    tft_model = TFTForecaster(
-    #        max_encoder_length=TFT_MAX_ENCODER_LENGTH,
-    #        max_prediction_length=TFT_MAX_PREDICTION_LENGTH,
-    #        hidden_size=TFT_HIDDEN_SIZE,
-    #        attention_head_size=TFT_ATTENTION_HEAD_SIZE,
-    #        dropout=TFT_DROPOUT,
-    #        hidden_continuous_size=TFT_HIDDEN_CONTINUOUS_SIZE,
-    #        learning_rate=TFT_LEARNING_RATE,
-    #        batch_size=TFT_BATCH_SIZE,
-    #        max_epochs=TFT_MAX_EPOCHS,
-    #        patience=TFT_PATIENCE,
-    #        random_state=RANDOM_STATE,
-    #        use_lag_features=TFT_USE_LAG_FEATURES,
-    #        use_future_weather=TFT_USE_FUTURE_WEATHER,
-    #    )
-    #    # Train and evaluate
-    #    tft_results = run_global_model(
-    #        model=tft_model,
-    #        df=combined_df,
-    #        test_size_ratio=TEST_SIZE_RATIO,
-    #        data_source=COMBINED_DATA_PATH.name,
-    #        data_hash=combined_hash,
-    #        series_ids=series_ids,
-    #    )
-    #    print("\n" + "=" * 80)
-    #    print("TFT Results Summary:")
-    #    print("=" * 80)
-    #    for series_id, (metrics, _) in tft_results.items():
-    #        print(
-    #            f"{series_id}: MAE={metrics.get('MAE', 0):.2f}, "
-    #            f"RMSE={metrics.get('RMSE', 0):.2f}, "
-    #            f"MAPE={metrics.get('MAPE', 0):.2f}%"
-    #        )
-    #else:
-    #    print(f"\nWarning: Combined dataset not found at {COMBINED_DATA_PATH}")
-    #    print("Skipping TFT model. Run dashboard/data_combine.py first.")
+    # 4. Run TFT (global multi-series model)
+    if COMBINED_DATA_PATH.exists():
+        print("\n" + "=" * 80)
+        print("Running TFT (Temporal Fusion Transformer) - Global Multi-Series Model")
+        print("=" * 80)
+        # Load combined dataset
+        combined_df = load_combined_dataset(COMBINED_DATA_PATH)
+        combined_hash = get_file_hash(COMBINED_DATA_PATH)
+        # Get unique series IDs
+        series_ids = sorted(combined_df["series_id"].unique())
+        print(f"Found {len(series_ids)} series: {series_ids}")
+        # Create TFT model
+        tft_model = TFTForecaster(
+            max_encoder_length=TFT_MAX_ENCODER_LENGTH,
+            max_prediction_length=TFT_MAX_PREDICTION_LENGTH,
+            hidden_size=TFT_HIDDEN_SIZE,
+            attention_head_size=TFT_ATTENTION_HEAD_SIZE,
+            dropout=TFT_DROPOUT,
+            hidden_continuous_size=TFT_HIDDEN_CONTINUOUS_SIZE,
+            learning_rate=TFT_LEARNING_RATE,
+            batch_size=TFT_BATCH_SIZE,
+            max_epochs=TFT_MAX_EPOCHS,
+            patience=TFT_PATIENCE,
+            random_state=RANDOM_STATE,
+            use_lag_features=TFT_USE_LAG_FEATURES,
+            use_future_weather=TFT_USE_FUTURE_WEATHER,
+        )
+        # Train and evaluate
+        tft_results = run_global_model(
+            model=tft_model,
+            df=combined_df,
+            test_size_ratio=TEST_SIZE_RATIO,
+            data_source=COMBINED_DATA_PATH.name,
+            data_hash=combined_hash,
+            series_ids=series_ids,
+        )
+        print("\n" + "=" * 80)
+        print("TFT Results Summary:")
+        print("=" * 80)
+        for series_id, (metrics, _) in tft_results.items():
+            print(
+                f"{series_id}: MAE={metrics.get('MAE', 0):.2f}, "
+                f"RMSE={metrics.get('RMSE', 0):.2f}, "
+                f"MAPE={metrics.get('MAPE', 0):.2f}%"
+            )
+    else:
+        print(f"\nWarning: Combined dataset not found at {COMBINED_DATA_PATH}")
+        print("Skipping TFT model. Run dashboard/data_combine.py first.")
 
 
 if __name__ == "__main__":

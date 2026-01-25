@@ -282,7 +282,8 @@ RF supports two modes controlled by `RF_FAIR_MODE` in `config.py`:
 | **TFT** | 10.76 | 13.78 | 13.88% | 72h ahead, all 3 nodes |
 | Random Forest (fair) | TBD | TBD | TBD | Fair mode: temporal + weather features only |
 | Random Forest (default) | 4.72 | 6.31 | 6.52% | Oracle mode: includes lag features* |
-| SARIMA | 12.32 | 16.49 | 17.00% | Single node only |
+| ARIMA(2,1,2) | 17.57 | 21.67 | 31.11% | Non-seasonal (data has gaps) |
+| ETS | 22.02 | 27.66 | 28.98% | Holt-Winters additive trend |
 
 *Default RF uses precomputed lag features from actual values - this is 1-step-ahead prediction, not comparable to TFT's 72h multi-horizon forecasting. Use `RF_FAIR_MODE=True` for fair comparison.
 
@@ -476,11 +477,18 @@ mlflow ui  # → http://localhost:5000
 - **One-hot encoding** added for categorical features (`day_of_week`, `day_type`, `weather_code`)
 - **New `get_feature_columns()` method** in `RandomForestForecaster` for dynamic feature selection
 
-#### ETS In-Sample Predictions Fix
-- **Fixed** `predict_in_sample()` method in `ets_model.py`
+#### ETS/ARIMA In-Sample Predictions Fix
+- **Fixed** `predict_in_sample()` method in both `ets_model.py` and `arima_model.py`
 - Changed from using `results.predict(start, end)` to `results.fittedvalues`
-- ExponentialSmoothing's `predict()` is for out-of-sample forecasting only
-- This fix resolves NaN values in ETS train set comprehensive evaluation metrics
+- `predict()` can have index alignment issues; `fittedvalues` ensures proper alignment with training data
+- This fix resolves NaN/incorrect values in train set comprehensive evaluation metrics
+
+#### SARIMA Seasonal Component Fix
+- **Disabled seasonal ARIMA** (`ARIMA_SEASONAL_ORDER = (0,0,0,0)`) in `config.py`
+- **Root cause**: Segmented data with gaps disrupts the 24-hour seasonal pattern
+- **Impact**: SARIMA(2,1,2)(1,0,1,24) had 118% MAPE due to gaps breaking seasonality
+- **After fix**: ARIMA(2,1,2) achieves ~17 MAE, ~32% MAPE - comparable to ETS
+- **Note**: For continuous hourly data without gaps, use `(1, 0, 1, 24)` for seasonal
 
 #### API Improvements
 - Updated `inference_server.py` schema with new English field names

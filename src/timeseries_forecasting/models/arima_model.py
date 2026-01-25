@@ -72,6 +72,20 @@ class ArimaForecaster(BaseForecaster):
     def predict_in_sample(
         self, start: Optional[int] = None, end: Optional[int] = None
     ) -> pd.Series:
+        """
+        Get in-sample fitted values.
+
+        Note: Using fittedvalues ensures proper index alignment with training data.
+        The predict() method can have index alignment issues when start/end are None.
+        """
         if self.results_ is None:
             raise RuntimeError("Model must be fitted before predicting.")
-        return self.results_.predict(start=start, end=end)
+        # Use fittedvalues for proper index alignment (similar to ETS fix)
+        fitted = self.results_.fittedvalues
+        if start is not None or end is not None:
+            if start is None:
+                start = 0
+            if end is None:
+                end = len(fitted)
+            fitted = fitted.iloc[start:end]
+        return fitted

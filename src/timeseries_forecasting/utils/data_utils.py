@@ -259,6 +259,39 @@ def extract_series_from_combined(
     }
 
 
+def interpolate_series_gaps(series: pd.Series, freq: str = "h") -> pd.Series:
+    """
+    Fill gaps in time series via linear interpolation.
+
+    Used by statistical models (ETS/SARIMA) to enable seasonal components.
+    Creates continuous hourly index and interpolates missing values.
+
+    Args:
+        series: Time series with DatetimeIndex (may have gaps)
+        freq: Frequency for reindexing (default 'h' for hourly)
+
+    Returns:
+        Series with continuous index and interpolated values
+    """
+    if series.empty:
+        return series
+
+    # Create continuous index
+    continuous_idx = pd.date_range(
+        start=series.index.min(),
+        end=series.index.max(),
+        freq=freq,
+    )
+
+    # Reindex and interpolate
+    interpolated = series.reindex(continuous_idx).interpolate(method="time")
+
+    # Set frequency on index for statsmodels
+    interpolated.index.freq = freq
+
+    return interpolated
+
+
 def prepare_production_data(
     df_prod: pd.DataFrame,
     series_id_col: str = "series_id",
