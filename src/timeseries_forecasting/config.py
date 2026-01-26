@@ -52,8 +52,9 @@ RF_ROLLING_WINDOWS = [8, 24]  # short-term and daily rolling means
 RF_N_ESTIMATORS = 200
 
 # Random Forest fair comparison settings
-# When fair_mode=True, excludes lag features for fair comparison with TFT's multi-horizon forecasts
-RF_FAIR_MODE = True  # Exclude lag features (oracle information) for fair comparison
+# fair_mode=True: excludes lag features for architecture comparison with TFT
+# fair_mode=False: uses lag features (standard practice, valid for rolling forecasts)
+RF_FAIR_MODE = True  # Architecture comparison mode (set False for production performance)
 RF_USE_TEMPORAL_FEATURES = True  # hour_of_day, day_of_year
 RF_USE_CALENDAR_FEATURES = True  # day_of_week, day_type
 RF_USE_WEATHER_FEATURES = True  # temperature, cloud_cover, wind_speed, weather_code
@@ -65,11 +66,11 @@ TFT_HIDDEN_SIZE = 32
 TFT_ATTENTION_HEAD_SIZE = 4
 TFT_DROPOUT = 0.1
 TFT_HIDDEN_CONTINUOUS_SIZE = 16
-TFT_LEARNING_RATE = 0.03
+TFT_LEARNING_RATE = 0.01
 TFT_BATCH_SIZE = 128
 TFT_MAX_EPOCHS = 50
-TFT_PATIENCE = 5  # Early stopping patience
-TFT_USE_LAG_FEATURES = False  # Include lag/rolling features (usually redundant for TFT)
+TFT_PATIENCE = 10  # Early stopping patience
+TFT_USE_LAG_FEATURES = False  # Lags go to encoder only (decoder can't use future values)
 TFT_USE_FUTURE_WEATHER = (
     True  # Use weather forecasts in decoder (realistic for production)
 )

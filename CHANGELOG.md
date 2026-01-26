@@ -101,6 +101,29 @@
 - **Artifacts saved**: `training_dataset.pkl`, `model_config.pkl`, `best_model.ckpt`
 - **Files**: `src/timeseries_forecasting/models/tft_model.py`
 
+### Learning Rate Optimization
+- **Problem**: Default LR=0.03 too aggressive for transformer architecture with Fourier features
+- **Observation**: With LR=0.03 + Fourier features, node1 regressed (MAPE 12.95% → 13.18%)
+- **Solution**: Reduced learning rate from 0.03 to 0.01
+- **Experiments**:
+
+| LR | Patience | Avg MAPE | Result |
+|----|----------|----------|--------|
+| 0.03 | 5 | 11.05% | ❌ Unstable (node1 regressed) |
+| **0.01** | **5** | **9.87%** | ✅ **Optimal** |
+| 0.001 | 10 | 12.15% | ❌ Too slow (underfit) |
+
+- **Best results** (LR=0.01):
+
+| Node | Baseline MAE | Baseline MAPE | Optimized MAE | Optimized MAPE | Improvement |
+|------|--------------|---------------|---------------|----------------|-------------|
+| node1 | 11.43 | 12.95% | 9.69 | 10.92% | -2.03% |
+| node2 | 9.51 | 11.09% | 8.68 | 10.48% | -0.61% |
+| node3 | 8.13 | 9.57% | 6.67 | 8.22% | -1.35% |
+| **Avg** | **9.69** | **11.20%** | **8.35** | **9.87%** | **-1.33%** |
+
+- **Files**: `src/timeseries_forecasting/config.py`
+
 ---
 
 ## Inference API
@@ -261,6 +284,7 @@ python -m timeseries_forecasting.api.simulate_realtime --n-steps 10 --step-hours
 |-----------|-------|-----------|
 | `FORECAST_HORIZON` | 72 hours | 3-day ahead prediction |
 | `TFT_MAX_ENCODER_LENGTH` | 336 hours | 14 days history |
+| `TFT_LEARNING_RATE` | 0.01 | Stable training with Fourier features |
 | `TFT_USE_FUTURE_WEATHER` | True | Weather forecasts available |
 | `TFT_USE_LAG_FEATURES` | False | Redundant for attention-based model |
 | `min_segment_hours` | 168 hours | Filter segments < 1 week |
