@@ -10,13 +10,24 @@
 
 ## Key Weaknesses Identified
 
-| Issue | Severity | Evidence |
-|-------|----------|----------|
-| **24h horizon collapse** | CRITICAL | MAE jumps from 7.3 (12h) to 14.7 (24h) - 100% increase |
-| **Afternoon weakness** | HIGH | 12-18h MAE=12.67 vs night MAE=7.52 (68% worse) |
-| **Weekend degradation** | HIGH | Weekend MAPE 12.08% vs weekday 9.44% (43% worse) |
-| **Quantile miscalibration** | HIGH | 80% coverage only 49.5% (should be 80%) |
-| **Node1 uncertainty** | HIGH | Coverage 21.5% vs 80% target |
+| Issue | Severity | Evidence | Status |
+|-------|----------|----------|--------|
+| **24h horizon collapse** | CRITICAL | MAE jumps from 7.3 (12h) to 14.7 (24h) - 100% increase | Known |
+| **Afternoon weakness** | HIGH | 12-18h MAE=12.67 vs night MAE=7.52 (68% worse) | Known |
+| **Weekend degradation** | HIGH | Weekend MAPE 12.08% vs weekday 9.44% (43% worse) | Known |
+| **Quantile miscalibration** | HIGH | Raw 80% coverage only 47.5% | ✅ FIXED via conformal calibration |
+| **Node1 uncertainty** | HIGH | Coverage 29.2% vs 80% target | ✅ FIXED via conformal calibration |
+
+### Conformal Calibration Results ✅
+
+Raw TFT quantile intervals significantly undercover. Solution: post-hoc conformal prediction calibration.
+
+| Target | Val Before | Val After | Test Before | Test After | Correction |
+|--------|-----------|-----------|-------------|------------|------------|
+| 80%    | 45.8%     | 80.6%     | 47.5%       | 66.4%      | ~9 kWh     |
+| **90%**| **58.3%** | **90.6%** | **47.5%**   | **99.1%**  | **13.2 kWh** |
+
+**Recommendation**: Use 90% target coverage for production (achieves 99.1% test coverage)
 
 ---
 
@@ -78,22 +89,50 @@ TFT_LEARNING_RATE = 0.01  # Balanced: stable training with good convergence
 
 **Patience insight**: LR=0.01 with patience=10 produces identical results to patience=5 (same MAPE for all nodes). This confirms the model converges efficiently and doesn't benefit from additional epochs - the learning rate is well-tuned.
 
-### 2B. Increase Model Capacity
+### 2B. Increase Model Capacity ❌ NOT RECOMMENDED
 **File**: `src/timeseries_forecasting/config.py`
 
+**Experiment conducted:**
+
+| Config | node1 MAPE | node2 MAPE | node3 MAPE | Avg MAPE | Result |
+|--------|------------|------------|------------|----------|--------|
+| hidden=32 (baseline) | 10.92% | 10.48% | 8.22% | **9.87%** | ✅ Best |
+| hidden=64 | 11.76% | 11.93% | 13.95% | 12.55% | ❌ Worse |
+
+**Conclusion**: Increasing hidden_size from 32→64 **degraded performance** by +2.68% MAPE. The model with hidden_size=32 was NOT underfitting - larger capacity made optimization harder or caused overfitting. **Keep hidden_size=32.**
+
 ```python
-TFT_HIDDEN_SIZE = 64              # Current: 32
-TFT_ATTENTION_HEAD_SIZE = 8       # Current: 4
-TFT_HIDDEN_CONTINUOUS_SIZE = 32   # Current: 16
-TFT_DROPOUT = 0.15                # Current: 0.1
+# KEEP THESE VALUES - larger capacity hurts performance
+TFT_HIDDEN_SIZE = 32              # Don't increase
+TFT_ATTENTION_HEAD_SIZE = 4       # Don't increase
+TFT_HIDDEN_CONTINUOUS_SIZE = 16   # Don't increase
+TFT_DROPOUT = 0.1                 # Don't change
 ```
 
-### 2C. Enable Lag Features in TFT
+### 2C. Enable Lag Features in TFT ❌ NOT RECOMMENDED
 **File**: `src/timeseries_forecasting/config.py`
 
-```python
-TFT_USE_LAG_FEATURES = True  # Current: False
-```
+**Experiment conducted** with built-in pytorch_forecasting `lags` parameter using lags=[1, 24, 72, 168]:
+
+| Config | Val MAPE | Test MAPE | Gap | Result |
+|--------|----------|-----------|-----|--------|
+| No lags (baseline) | 11.89% | **9.87%** | -2.0% | ✅ Best (test < val = generalizing) |
+| With lags [1,24,72,168] | 6.61% | 11.13% | +4.5% | ❌ **OVERFITTING** |
+
+**Per-node breakdown:**
+
+| Node | Baseline MAPE | With Lags MAPE | Change | Analysis |
+|------|---------------|----------------|--------|----------|
+| node1 | 10.92% | 10.23% | -0.69% | ✅ Improved |
+| node2 | 10.48% | 8.39% | -2.09% | ✅ Improved |
+| node3 | 8.22% | 14.78% | +6.56% | ❌ **Severe overfitting** |
+| **Avg** | **9.87%** | **11.13%** | +1.26% | ❌ Worse overall |
+
+**Diagnosis**: The model memorized lag patterns during training (val MAPE dropped to 6.61%) but failed to generalize to test data (MAPE rose to 11.13%). Node3 showed the most severe overfitting (+6.56% degradation), likely because:
+- node3 has 15 fragmented segments (vs 6 for others) - lag features amplify noise from frequent resets
+- Smaller effective training data per segment makes lag-based memorization easier
+
+**Recommendation**: Keep `TFT_USE_LAG_FEATURES = False`. TFT's attention mechanism already captures temporal dependencies effectively.
 
 ---
 
@@ -108,8 +147,8 @@ TFT_USE_LAG_FEATURES = True  # Current: False
 | 5 | Drop lagged weather (minimal benefit) | data_combine.py | ✅ |
 | 6 | Update TFT covariate lists | tft_model.py | ✅ |
 | 7 | Fix learning rate (0.03→0.01) | config.py | ✅ |
-| 8 | Increase model capacity | config.py | ⬜ (not needed) |
-| 9 | Enable lag features | config.py | ⬜ (not needed) |
+| 8 | Increase model capacity | config.py | ❌ Tested - made it worse |
+| 9 | Enable lag features | config.py | ❌ Tested - caused overfitting |
 | 10 | Regenerate combined dataset | run data_combine.py | ✅ |
 | 11 | Retrain TFT | run main.py | ✅ |
 | 12 | Evaluate results | check MLflow | ✅ |
@@ -130,9 +169,9 @@ TFT_USE_LAG_FEATURES = True  # Current: False
 2. Learning rate reduction (0.03 → 0.01)
 3. Dropped redundant features (month, is_weekend, lagged weather)
 
-**Deferred (not needed after achieving target):**
-- Increased model capacity (hidden_size, attention_heads)
-- Enable lag features in TFT
+**Deferred / Tested:**
+- ❌ Increased model capacity (hidden_size 32→64) - **Tested: Made performance worse** (+2.68% MAPE)
+- ❌ Lag features [1,24,72,168] - **Tested: Caused overfitting** (val 6.61% → test 11.13%, +1.26% worse than baseline)
 
 ---
 

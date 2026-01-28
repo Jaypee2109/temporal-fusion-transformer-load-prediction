@@ -228,7 +228,61 @@ This saves JSON files to `dashboard/data/` for dashboard integration.
 
 ---
 
-## 8. Additional Resources
+## 8. Docker (Containerized Deployment)
+
+### 8.1 Quick Start with Docker
+
+```bash
+# Build all images
+docker-compose build
+
+# Run training (generates model in mlruns/)
+docker-compose --profile training up training
+
+# Get the run ID from the output, then set it:
+export TFT_RUN_ID=<your_run_id>
+
+# Start inference API + dashboard
+docker-compose up api dashboard
+```
+
+### 8.2 Access Points
+
+| Service | URL | Description |
+|---------|-----|-------------|
+| API | http://localhost:8000 | Inference REST API |
+| API Docs | http://localhost:8000/docs | Interactive Swagger UI |
+| Dashboard | http://localhost:8050 | Dash web interface |
+| MLflow | http://localhost:5000 | Experiment tracking (with `--profile full`) |
+
+### 8.3 Environment Variables
+
+Copy `.env.example` to `.env` and set:
+
+```bash
+cp .env.example .env
+# Edit .env and set TFT_RUN_ID to your MLflow run ID
+```
+
+### 8.4 Individual Services
+
+```bash
+# Training only
+docker-compose --profile training up training
+
+# API only
+docker-compose up api
+
+# Dashboard only
+docker-compose up dashboard
+
+# Full stack with MLflow UI
+docker-compose --profile full up
+```
+
+---
+
+## 9. Additional Resources
 
 - **CHANGELOG.md**: Detailed methodology decisions and changes
 - **PRESENTATION_KIT.md**: Technical documentation for presentations
