@@ -1,0 +1,32 @@
+name: forecasting-cpu
+channels:
+  - pytorch
+  - conda-forge
+  - defaults
+dependencies:
+  - python
+  - pandas
+  - holoviews
+  - scikit-learn
+  - statsmodels
+  - mlflow
+  - matplotlib
+  - holidays
+
+  # PyTorch (CPU-only)
+  - pytorch>=1.10.0
+  - cpuonly
+
+  # Forecasting stack
+  - pytorch-forecasting>=1.0.0
+  - pytorch-lightning>=1.9.0,<2.0.0
+
+  # Inference API
+  - fastapi>=0.100.0
+  - uvicorn>=0.22.0
+  - pydantic>=2.0.0
+
+  # Dash app
+  - dash
+  - dash-bootstrap-components
+  - dash-leaflet

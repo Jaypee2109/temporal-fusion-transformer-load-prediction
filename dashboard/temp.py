@@ -1,13 +1,25 @@
 import pandas as pd
 
-df = pd.read_csv("./data/node3_mit_wetter.csv")
+df = pd.read_csv("./dashboard/data/node3_with_weather.csv")
 
-# alle Zeilen entfernen, bei denen kWh > 10000 ist
-df_clean = df[df["kWh"] <= 1000]
+# Maske für Ausreißer
+outlier_mask = df["kWh"] > 1000
 
-# optional: Index neu setzen
-df_clean = df_clean.reset_index(drop=True)
+# Mittelwert nur aus gültigen Werten berechnen
+mean_kwh = df.loc[~outlier_mask, "kWh"].mean()
 
-df_clean.to_csv("./data/node3_mit_wetter_clean.csv", index=False)
+print(f"Ersetze {outlier_mask.sum()} Ausreißer mit Mittelwert = {mean_kwh:.2f}")
 
-print("Fertig! Entfernte Ausreißer:", len(df) - len(df_clean))
+# Ausreißer durch Mittelwert ersetzen
+df.loc[outlier_mask, "kWh"] = mean_kwh
+df["roll_mean_3h"] = df["kWh"].rolling(window=3).mean().round(3)
+df["roll_mean_6h"] = df["kWh"].rolling(window=6).mean().round(3)
+df["roll_mean_24h"] = df["kWh"].rolling(window=24).mean().round(3)
+df["roll_mean_168h"] = df["kWh"].rolling(window=168).mean().round(3)
+
+# Optional: Index neu setzen (nicht mehr nötig, aber harmless)
+df = df.reset_index(drop=True)
+
+df.to_csv("./dashboard/data/node3_with_weather.csv", index=False)
+
+print("Fertig! Ersetzte Ausreißer:", outlier_mask.sum())
