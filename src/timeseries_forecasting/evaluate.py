@@ -56,6 +56,7 @@ def evaluate_model(
     calibrate_intervals: bool = False,
     target_coverage: float = 0.80,
     rolling_step_size: Optional[int] = None,
+    deduplicate_for_overall: bool = False,
 ) -> dict:
     """
     Re-evaluate a saved TFT model using the full evaluation pipeline.
@@ -76,6 +77,9 @@ def evaluate_model(
             prediction intervals using validation data. This improves Coverage
             without changing point predictions (MAE, MAPE, RMSE unchanged).
         target_coverage: Target coverage rate for calibration (default: 0.80)
+        deduplicate_for_overall: If True, deduplicate predictions by timestamp
+            for overall metrics (keeps h+1 prediction per timestamp). This gives
+            fairer MAPE by not overweighting timestamps from multiple windows.
 
     Returns:
         Dictionary with evaluation results
@@ -110,7 +114,11 @@ def evaluate_model(
     # Configure evaluation - use comprehensive by default (same as main.py)
     config = config or EvaluationConfig.default_comprehensive()
     evaluator = Evaluator(config)
-    adapter = get_adapter(model.get_name(), rolling_step_size=rolling_step_size)
+    adapter = get_adapter(
+        model.get_name(),
+        rolling_step_size=rolling_step_size,
+        deduplicate_for_overall=deduplicate_for_overall,
+    )
 
     # Collect predictions for each split and series (same as main.py)
     print("\nGenerating predictions...")
@@ -217,12 +225,17 @@ def evaluate_model_with_predictions(
     calibrate_intervals: bool = False,
     target_coverage: float = 0.80,
     rolling_step_size: Optional[int] = None,
+    deduplicate_for_overall: bool = False,
 ) -> tuple:
     """
     Evaluate model and return both results and raw predictions.
 
     Same as evaluate_model but also returns the prediction objects
     for comprehensive analysis export.
+
+    Args:
+        deduplicate_for_overall: If True, deduplicate predictions by timestamp
+            for overall metrics (keeps h+1 prediction per timestamp).
 
     Returns:
         Tuple of (result_dict, predictions_list)
@@ -257,7 +270,11 @@ def evaluate_model_with_predictions(
     # Configure evaluation
     config = config or EvaluationConfig.default_comprehensive()
     evaluator = Evaluator(config)
-    adapter = get_adapter(model.get_name(), rolling_step_size=rolling_step_size)
+    adapter = get_adapter(
+        model.get_name(),
+        rolling_step_size=rolling_step_size,
+        deduplicate_for_overall=deduplicate_for_overall,
+    )
 
     # Collect predictions
     print("\nGenerating predictions...")

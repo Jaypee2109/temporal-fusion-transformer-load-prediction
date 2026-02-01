@@ -177,6 +177,8 @@ def prepare_input_dataframe(data: List[DataPoint]) -> pd.DataFrame:
 
     Supports both old German names and new English names for backward compatibility.
     If both old and new names are provided, new names take precedence.
+
+    Also computes derived features (Fourier encoding) that the model expects.
     """
     records = []
     for point in data:
@@ -210,6 +212,12 @@ def prepare_input_dataframe(data: List[DataPoint]) -> pd.DataFrame:
     if df["day_of_year"].isna().all():
         df["day_of_year"] = df["ds"].dt.dayofyear
 
+    # Compute Fourier encoding features that the model expects
+    df["hour_sin"] = np.sin(2 * np.pi * df["hour_of_day"] / 24)
+    df["hour_cos"] = np.cos(2 * np.pi * df["hour_of_day"] / 24)
+    df["day_sin"] = np.sin(2 * np.pi * df["day_of_year"] / 365)
+    df["day_cos"] = np.cos(2 * np.pi * df["day_of_year"] / 365)
+
     return df
 
 
@@ -228,8 +236,58 @@ def predict_with_quantiles(
     # Prepare data using TIME_IDX_EPOCH for consistent time_idx computation
     df_prepared = TFTForecaster.prepare_production_data(df)
 
-    # Create test data dict
-    test_cutoff_idx = df_prepared["time_idx"].min()
+    # Map series_id to match training dataset vocabulary
+    # Training data used 'kWh_per_hour_node1_with_weather' format
+    # but CSV has 'node1_with_weather' format
+    training_series = model.training_dataset.decoded_index["series_id"].unique()
+    if len(training_series) > 0:
+        # Check if training used 'kWh_per_hour_' prefix
+        sample_series = training_series[0]
+        if sample_series.startswith("kWh_per_hour_"):
+            # Add prefix to match training data format
+            df_prepared["series_id"] = "kWh_per_hour_" + df_prepared["series_id"].astype(str)
+            # Also update series_id filter if provided
+            if series_id is not None and not series_id.startswith("kWh_per_hour_"):
+                series_id = "kWh_per_hour_" + series_id
+        elif not sample_series.startswith("kWh_per_hour_") and df_prepared["series_id"].str.startswith("kWh_per_hour_").any():
+            # Training didn't use prefix but data has it - strip it
+            df_prepared["series_id"] = df_prepared["series_id"].str.replace("kWh_per_hour_", "", regex=False)
+            if series_id is not None and series_id.startswith("kWh_per_hour_"):
+                series_id = series_id.replace("kWh_per_hour_", "")
+
+    # Regenerate group_id after series_id change
+    df_prepared["group_id"] = (
+        df_prepared["series_id"].astype(str) + "_" + df_prepared["segment_id"].astype(int).astype(str)
+    )
+
+    # Get required columns from training dataset
+    # The training dataset has specific column names we must match
+    training_cols = set(model.training_dataset.reals + model.training_dataset.categoricals)
+
+    # Column name mappings (English -> German and vice versa)
+    col_mappings = {
+        "day_of_week": "Wochentag",
+        "day_type": "Tag_Typ",
+        "weather_code": "Wetter",
+        "Wochentag": "day_of_week",
+        "Tag_Typ": "day_type",
+        "Wetter": "weather_code",
+    }
+
+    # Check if training used German names and we have English, or vice versa
+    for eng_name, ger_name in [("day_of_week", "Wochentag"), ("day_type", "Tag_Typ"), ("weather_code", "Wetter")]:
+        if ger_name in training_cols and eng_name in df_prepared.columns and ger_name not in df_prepared.columns:
+            # Training used German, we have English -> rename to German
+            df_prepared = df_prepared.rename(columns={eng_name: ger_name})
+        elif eng_name in training_cols and ger_name in df_prepared.columns and eng_name not in df_prepared.columns:
+            # Training used English, we have German -> rename to English
+            df_prepared = df_prepared.rename(columns={ger_name: eng_name})
+
+    # Calculate min_prediction_idx: where PREDICTIONS start (after encoder window)
+    # Not the start of the data, but the first timestep we want to forecast
+    encoder_len = model.max_encoder_length
+    min_time_idx = df_prepared["time_idx"].min()
+    min_prediction_idx = min_time_idx + encoder_len
 
     # Create dataset for prediction
     test_dataset = TimeSeriesDataSet.from_dataset(
@@ -237,7 +295,7 @@ def predict_with_quantiles(
         df_prepared,
         predict=True,
         stop_randomization=True,
-        min_prediction_idx=test_cutoff_idx,
+        min_prediction_idx=min_prediction_idx,
     )
 
     test_dataloader = test_dataset.to_dataloader(
@@ -306,10 +364,15 @@ def predict_with_quantiles(
 
                 key = (row_series_id, time_idx_int)
 
+                # Strip 'kWh_per_hour_' prefix for output (return original format)
+                output_series_id = row_series_id
+                if isinstance(output_series_id, str) and output_series_id.startswith("kWh_per_hour_"):
+                    output_series_id = output_series_id.replace("kWh_per_hour_", "")
+
                 # Extract quantile values
                 pred_row = {
                     "ds": str(row["ds"]),
-                    "series_id": row_series_id,
+                    "series_id": output_series_id,
                     "time_idx": time_idx_int,
                     "prediction": float(pred_quantiles[i, j, q50_idx]) if q50_idx is not None else float(pred_quantiles[i, j, len(quantiles)//2]),
                     "q10": float(pred_quantiles[i, j, q10_idx]) if q10_idx is not None else None,
@@ -692,12 +755,22 @@ async def get_metrics_history():
 async def simulate_forecast_step(
     series_id: str = "node1_with_weather",
     step_hours: int = 24,
+    window_index: Optional[int] = None,
 ):
     """
     Simulate one forecast step using test data.
 
     Useful for dashboard demo without real-time data.
     Loads test data internally and returns forecast.
+
+    Args:
+        series_id: Node identifier (e.g., "node1_with_weather")
+        step_hours: Hours between windows when stepping sequentially (default: 24)
+        window_index: Optional window position (0 = first window in test set).
+                      If None, uses random selection for backward compatibility.
+
+    Returns:
+        Dashboard-ready response with chart_data, actuals, and window navigation info.
     """
     if _model is None:
         raise HTTPException(status_code=503, detail="Model not loaded")
@@ -711,63 +784,145 @@ async def simulate_forecast_step(
         df = pd.read_csv(data_path)
         df["ds"] = pd.to_datetime(df["ds"])
 
-        # Filter to series
+        # Filter to series and only valid kWh rows (no gaps)
         df = df[df["series_id"] == series_id].copy()
+        df = df.dropna(subset=["kWh"])  # Remove rows with missing target
         df = df.sort_values("ds").reset_index(drop=True)
 
-        # Get a random starting point in test period (last 20%)
-        test_start = int(len(df) * 0.8)
         encoder_len = _model_info["encoder_length"]
         pred_len = _model_info["prediction_length"]
+        min_length = encoder_len + pred_len
 
-        # Random offset within test period
-        max_start = len(df) - encoder_len - pred_len
-        if max_start <= test_start:
-            start_idx = test_start - encoder_len
+        # Find continuous segments (no time gaps)
+        # Detect gaps > 1 hour and assign segment IDs
+        df["time_diff"] = df["ds"].diff()
+        df["is_gap"] = df["time_diff"] > pd.Timedelta(hours=1.5)
+        df["segment"] = df["is_gap"].cumsum()
+
+        # Find segments long enough for prediction
+        segment_lengths = df.groupby("segment").size()
+        valid_segments = segment_lengths[segment_lengths >= min_length].index.tolist()
+
+        if not valid_segments:
+            raise HTTPException(
+                status_code=400,
+                detail=f"No continuous data segments with {min_length}+ hours found for {series_id}"
+            )
+
+        # Build list of valid window positions across all valid segments
+        # Each position is (segment_id, offset_within_segment)
+        valid_windows = []
+        for seg_id in valid_segments:
+            seg_df = df[df["segment"] == seg_id]
+            seg_length = len(seg_df)
+            # Number of windows in this segment
+            n_windows = (seg_length - min_length) // step_hours + 1
+            for i in range(n_windows):
+                offset = i * step_hours
+                # Store the global index in df for this window start
+                window_start_idx = seg_df.index[offset]
+                valid_windows.append(window_start_idx)
+
+        total_windows = len(valid_windows)
+        if total_windows == 0:
+            raise HTTPException(
+                status_code=400,
+                detail=f"No valid forecast windows found for {series_id}"
+            )
+
+        if window_index is not None:
+            # Sequential mode: use window_index to select from valid windows
+            window_index = max(0, min(window_index, total_windows - 1))
+            start_idx = valid_windows[window_index]
         else:
+            # Random mode (backward compatibility)
             import random
-            start_idx = random.randint(test_start - encoder_len, max_start)
+            window_index = random.randint(0, total_windows - 1)
+            start_idx = valid_windows[window_index]
 
-        # Get history window
-        history_df = df.iloc[start_idx : start_idx + encoder_len].copy()
+        # Get window data using iloc with position relative to start_idx
+        # Need FULL window (encoder + prediction) for TimeSeriesDataSet
+        start_pos = df.index.get_loc(start_idx)
+        full_window_df = df.iloc[start_pos : start_pos + encoder_len + pred_len].copy()
+        actuals_df = df.iloc[start_pos + encoder_len : start_pos + encoder_len + pred_len].copy()
 
-        # Get actuals for evaluation
-        actuals_df = df.iloc[start_idx + encoder_len : start_idx + encoder_len + pred_len].copy()
+        # Use data directly with prepare_production_data instead of going through API
+        # This preserves column names and formats exactly as in training data
+        start_time = time.time()
 
-        # Prepare request data
-        request_data = []
-        for _, row in history_df.iterrows():
-            record = {
-                "series_id": row["series_id"],
-                "ds": str(row["ds"]),
-                "kWh": float(row["kWh"]) if pd.notna(row["kWh"]) else 0.0,
+        # Make predictions using full window (encoder + prediction period)
+        predictions = predict_with_quantiles(_model, full_window_df, series_id=series_id)
+
+        latency_ms = (time.time() - start_time) * 1000
+
+        # Build prediction dataframe
+        if len(predictions) == 0:
+            raise HTTPException(status_code=500, detail="No predictions generated")
+
+        pred_df = pd.DataFrame([p.dict() for p in predictions])
+        pred_df["ds"] = pd.to_datetime(pred_df["ds"])
+
+        # Merge with actuals where available
+        actuals_df_slim = actuals_df[["ds", "kWh"]].rename(columns={"kWh": "actual"})
+        merged = pred_df.merge(actuals_df_slim, on="ds", how="left")
+
+        # Detect anomalies (actual outside prediction interval)
+        anomalies = []
+        if "q10" in merged.columns and "q90" in merged.columns:
+            for _, row in merged.iterrows():
+                if pd.notna(row.get("actual")):
+                    if row["actual"] < row["q10"]:
+                        anomalies.append({
+                            "ds": row["ds"].isoformat(),
+                            "actual": float(row["actual"]),
+                            "predicted": float(row["prediction"]),
+                            "type": "below_lower_bound",
+                        })
+                    elif row["actual"] > row["q90"]:
+                        anomalies.append({
+                            "ds": row["ds"].isoformat(),
+                            "actual": float(row["actual"]),
+                            "predicted": float(row["prediction"]),
+                            "type": "above_upper_bound",
+                        })
+
+        # Calculate metrics where actuals exist
+        eval_subset = merged.dropna(subset=["actual"])
+        metrics = {}
+        if len(eval_subset) > 0:
+            errors = eval_subset["actual"] - eval_subset["prediction"]
+            metrics = {
+                "mae": float(errors.abs().mean()),
+                "rmse": float(np.sqrt((errors ** 2).mean())),
+                "mape": float((errors.abs() / eval_subset["actual"].abs() * 100).mean()),
             }
-            # Map data columns to API fields (support both old German and new English names)
-            col_mappings = [
-                # (data_col_new, data_col_old, api_field)
-                ("day_of_week", "Wochentag", "day_of_week"),
-                ("day_type", "Tag_Typ", "day_type"),
-                ("weather_code", "Wetter", "weather_code"),
-                ("hour_of_day", None, "hour_of_day"),
-                ("day_of_year", None, "day_of_year"),
-                ("temperature_2m (°C)", None, "temperature_2m"),
-                ("cloud_cover (%)", None, "cloud_cover"),
-                ("wind_speed_100m (km/h)", None, "wind_speed_100m"),
-            ]
-            for new_col, old_col, api_col in col_mappings:
-                # Try new name first, then old name
-                val = None
-                if new_col in row and pd.notna(row[new_col]):
-                    val = row[new_col]
-                elif old_col and old_col in row and pd.notna(row[old_col]):
-                    val = row[old_col]
-                if val is not None:
-                    record[api_col] = float(val) if not isinstance(val, int) else int(val)
-            request_data.append(record)
 
-        # Make forecast using dashboard endpoint
-        request = PredictionRequest(data=request_data, series_id=series_id)
-        result = await get_dashboard_forecast(request)
+        # Build result structure matching get_dashboard_forecast
+        result = {
+            "chart_data": {
+                "timestamps": [ts.isoformat() for ts in merged["ds"]],
+                "predictions": merged["prediction"].tolist(),
+                "actuals": merged["actual"].tolist(),
+                "q10": merged["q10"].tolist() if "q10" in merged.columns else None,
+                "q90": merged["q90"].tolist() if "q90" in merged.columns else None,
+            },
+            "summary": {
+                "series_id": series_id,
+                "n_predictions": len(merged),
+                "metrics": metrics,
+            },
+            "anomalies": {
+                "count": len(anomalies),
+                "items": anomalies[:20],
+            },
+            "model": {
+                "run_id": _model_info["run_id"],
+                "encoder_length": encoder_len,
+                "prediction_length": pred_len,
+            },
+            "latency_ms": round(latency_ms, 2),
+            "timestamp": datetime.now().isoformat(),
+        }
 
         # Add actuals to response
         actuals_list = []
@@ -778,11 +933,22 @@ async def simulate_forecast_step(
             })
 
         result["actuals_future"] = actuals_list
+        # Extract encoder window info from full_window_df
+        encoder_window = full_window_df.iloc[:encoder_len]
         result["simulation_info"] = {
-            "history_start": history_df["ds"].min().isoformat(),
-            "history_end": history_df["ds"].max().isoformat(),
+            "history_start": encoder_window["ds"].min().isoformat(),
+            "history_end": encoder_window["ds"].max().isoformat(),
             "forecast_start": actuals_df["ds"].min().isoformat() if len(actuals_df) > 0 else None,
             "forecast_end": actuals_df["ds"].max().isoformat() if len(actuals_df) > 0 else None,
+        }
+
+        # Add window navigation info for sequential stepping
+        result["window_info"] = {
+            "current_index": window_index,
+            "total_windows": total_windows,
+            "step_hours": step_hours,
+            "has_previous": window_index > 0,
+            "has_next": window_index < total_windows - 1,
         }
 
         return result

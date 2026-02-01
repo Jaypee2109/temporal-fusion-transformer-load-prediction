@@ -95,6 +95,12 @@ This command:
         type=int,
         help="Hours between forecast windows for rolling evaluation (default: 24, use 1 for hourly)",
     )
+    parser.add_argument(
+        "--deduplicate",
+        action="store_true",
+        help="Deduplicate predictions by timestamp for overall metrics (keeps h+1 prediction). "
+             "This gives fairer MAPE by not overweighting timestamps from multiple windows.",
+    )
 
 
 def run(args):
@@ -120,6 +126,7 @@ def run(args):
         calibrate_intervals=args.calibrate_intervals,
         target_coverage=args.target_coverage,
         rolling_step_size=args.rolling_step,
+        deduplicate_for_overall=args.deduplicate,
     )
 
     # Output based on format

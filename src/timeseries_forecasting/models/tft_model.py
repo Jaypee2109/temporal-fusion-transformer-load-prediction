@@ -116,63 +116,28 @@ class TFTForecaster(BaseForecaster):
         """
         Prepare multi-series data for TFT training using canonical PyTorch Forecasting approach.
 
-        Key changes:
-        - Drop missing kWh/segment_id first, create group_id
+        This method uses prepare_production_data() as the single source of truth for
+        feature engineering, ensuring consistency between training and inference.
+
+        Key steps:
+        - Call prepare_production_data() for feature engineering (time_idx, Fourier, etc.)
         - Use time-based cutoffs to define train/val/test boundaries
-        - Keep ALL data for creating datasets (don't filter by date yet)
-        - Let TimeSeriesDataSet.from_dataset handle the validation/test windows
+        - Filter short sequences that can't support encoder + decoder
 
         Args:
-            df: DataFrame with columns: series_id, ds, time_idx, segment_id, kWh,
-                and covariates (Wochentag, Tag_Typ, temperature_2m, cloud_cover, etc.)
+            df: DataFrame with columns: series_id, ds, kWh,
+                and covariates (temperature_2m (°C), cloud_cover (%), etc.)
+                Optional: day_of_week, day_type (computed from ds if missing)
             test_size_ratio: Fraction of data to use for testing
 
         Returns:
             Dictionary with full cleaned data and cutoff information
         """
-        df = df.copy()
+        # Step 1: Use prepare_production_data() as single source of truth
+        # This ensures training and inference use identical feature engineering
+        df_clean = self.prepare_production_data(df)
 
-        # Step 1: Drop rows with missing kWh or missing segment_id FIRST
-        df_clean = df.dropna(subset=["kWh", "segment_id"]).copy()
-
-        # Step 2: Create group_id to prevent windows from crossing gaps
-        df_clean["segment_id"] = df_clean["segment_id"].astype(int)
-        df_clean["group_id"] = (
-            df_clean["series_id"].astype(str) + "_" + df_clean["segment_id"].astype(str)
-        )
-
-        # Step 3: Fill missing values in weather/calendar columns
-        # Use forward-fill then backward-fill within each series to handle NaN values
-        # Weather columns (numeric)
-        weather_cols = ["temperature_2m (°C)", "cloud_cover (%)", "wind_speed_100m (km/h)"]
-        for col in weather_cols:
-            if col in df_clean.columns:
-                df_clean[col] = df_clean.groupby("series_id")[col].transform(
-                    lambda x: x.ffill().bfill()
-                )
-
-        # Categorical columns - convert to strings after filling
-        # PyTorch Forecasting requires categorical variables to be string type
-        # Support both old German names and new English names for backward compatibility
-        cat_cols = [
-            "weather_code", "day_of_week", "day_type",  # New English names
-            "Wetter", "Wochentag", "Tag_Typ",            # Old German names (backward compat)
-        ]
-        for col in cat_cols:
-            if col in df_clean.columns:
-                # Fill within each series to avoid cross-series leakage
-                df_clean[col] = df_clean.groupby("series_id")[col].transform(
-                    lambda x: x.ffill().bfill()
-                )
-                df_clean[col] = df_clean[col].astype(int).astype(str)
-
-        # Ensure ds is datetime
-        df_clean["ds"] = pd.to_datetime(df_clean["ds"])
-
-        # Sort by group_id and time for proper sequencing
-        df_clean = df_clean.sort_values(["group_id", "time_idx"]).reset_index(drop=True)
-
-        # Step 4: Calculate cutoff time_idx for train/val/test
+        # Step 2: Calculate cutoff time_idx for train/val/test
         # Use the maximum time_idx across all series to define cutoffs
         max_time_idx = df_clean["time_idx"].max()
         min_time_idx = df_clean["time_idx"].min()
@@ -186,7 +151,8 @@ class TFTForecaster(BaseForecaster):
         test_cutoff_idx = max_time_idx - test_time_steps
         val_cutoff_idx = test_cutoff_idx - val_time_steps
 
-        # Filter short sequences: each group must have enough data for encoder + decoder
+        # Step 3: Filter short sequences
+        # Each group must have enough data for encoder + decoder
         # Note: Aggressive filtering (e.g., small segments) should be done in data_combine.py
         # so all models (TFT, RF, ARIMA) see the same cleaned data for fair comparison
         min_length = self.max_encoder_length + self.max_prediction_length
@@ -910,12 +876,20 @@ class TFTForecaster(BaseForecaster):
             - series_id: str, identifier for the station/node (e.g., "node1_with_weather")
             - ds: datetime, timestamp for each observation
             - kWh: float, the target variable (energy consumption)
-            - Covariates: Wochentag, Tag_Typ, temperature_2m (°C), cloud_cover (%), etc.
+            - Weather covariates: temperature_2m (°C), cloud_cover (%), wind_speed_100m (km/h)
+
+        Optional input columns (computed from ds if not provided):
+            - day_of_week / Wochentag: int 1-7 (ISO weekday, Monday=1)
+            - day_type / Tag_Typ: int 0-3 (0=weekday, 1=weekend, 2=pre-holiday, 3=holiday)
+              Note: If not provided, only 0/1 (weekday/weekend) is computed automatically.
+              Holidays (2,3) require external calendar data.
 
         Generated columns:
             - time_idx: int, hours since TIME_IDX_EPOCH (2019-01-01 00:00:00)
             - segment_id: int, increments when gaps > 1 hour are detected
             - group_id: str, "{series_id}_{segment_id}" for gap-aware windowing
+            - hour_sin/cos, day_sin/cos: Fourier encoding for temporal cycles
+            - day_of_week, day_type: Calendar features (if not already present)
 
         Args:
             df: DataFrame with series_id, ds, kWh, and covariates
@@ -967,19 +941,30 @@ class TFTForecaster(BaseForecaster):
         df["hour_of_day"] = df["ds"].dt.hour           # [0-23]
         df["day_of_year"] = df["ds"].dt.dayofyear      # [1-366]
 
+        # Add Fourier encoding features (matching data_combine.py)
+        df["hour_sin"] = np.sin(2 * np.pi * df["hour_of_day"] / 24)
+        df["hour_cos"] = np.cos(2 * np.pi * df["hour_of_day"] / 24)
+        df["day_sin"] = np.sin(2 * np.pi * df["day_of_year"] / 365)
+        df["day_cos"] = np.cos(2 * np.pi * df["day_of_year"] / 365)
+
+        # Add calendar features if not present (matching training data encoding)
+        # day_of_week: ISO weekday 1-7 (Monday=1, Sunday=7)
+        # day_type: 0=weekday, 1=weekend (holidays 2,3 require external data)
+        if "day_of_week" not in df.columns and "Wochentag" not in df.columns:
+            df["day_of_week"] = df["ds"].dt.isocalendar().day  # ISO: 1=Monday, 7=Sunday
+        if "day_type" not in df.columns and "Tag_Typ" not in df.columns:
+            # Basic: 0=weekday, 1=weekend (holidays need external calendar)
+            df["day_type"] = (df["ds"].dt.dayofweek >= 5).astype(int)
+
         # Sort by series and time
         df = df.sort_values(["series_id", "ds"]).reset_index(drop=True)
 
         # Detect gaps and assign segment_id per series
-        def assign_segments(group_df: pd.DataFrame) -> pd.DataFrame:
-            group_df = group_df.sort_values("ds").copy()
-            time_diff = group_df["ds"].diff()
-            # New segment when gap > 1 hour (tolerance for slight irregularities)
-            is_gap = time_diff > pd.Timedelta(hours=1.5)
-            group_df["segment_id"] = is_gap.cumsum()
-            return group_df
-
-        df = df.groupby("series_id", group_keys=False).apply(assign_segments)
+        # New segment when gap > 1.5 hours (tolerance for slight irregularities)
+        # Start from 1 to match training data format (training uses 1, 2, 3, ... not 0, 1, 2, ...)
+        df["segment_id"] = df.groupby("series_id", group_keys=False)["ds"].transform(
+            lambda x: (x.diff() > pd.Timedelta(hours=1.5)).cumsum() + 1
+        )
 
         # Create group_id
         df["group_id"] = (
@@ -1011,7 +996,7 @@ class TFTForecaster(BaseForecaster):
                     lambda x: x.ffill().bfill()
                 )
                 # Convert to int then string (matching training preprocessing)
-                df[col] = df[col].astype(int).astype(str)
+                df[col] = df[col].astype(float).astype(int).astype(str)
 
         # Sort by group_id and time_idx
         df = df.sort_values(["group_id", "time_idx"]).reset_index(drop=True)

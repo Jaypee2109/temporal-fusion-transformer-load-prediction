@@ -543,3 +543,160 @@ python -m timeseries_forecasting.api.simulate_realtime --n-steps 10 --step-hours
   - Overall MAPE improved from previous 9.87% (single window) to 8.55% (rolling average)
 
 - **Files**: `src/timeseries_forecasting/models/tft_model.py`, `src/timeseries_forecasting/evaluation/adapters.py`
+
+### Dashboard API Integration - "filters should not remove entries" Fix
+- **Problem**: `/dashboard/simulate` endpoint returned 500 error with "filters should not remove entries all entries"
+- **Root causes** (4 separate issues):
+
+  1. **series_id Mismatch**
+     - Training data used `kWh_per_hour_node1_with_weather` format
+     - CSV test data used `node1_with_weather` format
+     - TimeSeriesDataSet encoder couldn't find matching series, filtered all rows
+
+  2. **Incorrect min_prediction_idx**
+     - Was set to `df["time_idx"].min()` (start of encoder window)
+     - Should be `min_time_idx + encoder_len` (start of prediction window)
+     - With wrong value, TimeSeriesDataSet couldn't find valid forecast origins
+
+  3. **Insufficient Data for Prediction**
+     - Only passed encoder window (336 rows) to `predict_with_quantiles()`
+     - TimeSeriesDataSet requires encoder + prediction length (408 rows)
+
+  4. **Window Selection from Gapped Data**
+     - Selected windows by row index without checking for data continuity
+     - Windows spanning gaps had insufficient valid rows after NaN removal
+
+- **Solutions**:
+  1. Added automatic series_id prefix mapping in `predict_with_quantiles()`:
+     ```python
+     if sample_series.startswith("kWh_per_hour_"):
+         df_prepared["series_id"] = "kWh_per_hour_" + df_prepared["series_id"]
+     ```
+  2. Fixed min_prediction_idx calculation:
+     ```python
+     min_prediction_idx = min_time_idx + encoder_len  # Not min_time_idx!
+     ```
+  3. Pass full window (encoder + prediction) to `predict_with_quantiles()`
+  4. Rewrote simulate endpoint to detect continuous segments and only select valid windows
+
+- **Files**: `src/timeseries_forecasting/api/inference_server.py`
+
+### Dashboard Sequential Navigation
+- **Feature**: Previous/Next buttons to step through test data windows
+- **Implementation**:
+  - Added `window_index` parameter to `/dashboard/simulate` endpoint
+  - Returns `window_info` with navigation state (current_index, total_windows, has_previous, has_next)
+  - Dashboard stores window index in `dcc.Store` component
+  - Navigation buttons increment/decrement index and trigger API call
+- **Benefits**:
+  - Demo can show sequential progression through test data
+  - 890 valid forecast windows with 24-hour step size
+  - Simulates production deployment with historical data
+- **Files**:
+  - `src/timeseries_forecasting/api/inference_server.py` (endpoint)
+  - `dashboard/api_client.py` (client)
+  - `dashboard/pages/prediction.py` (UI controls)
+
+### Dashboard Mode Toggle
+- **Feature**: Switch between "Demo (Historical)" and "Live API (TFT Model)" modes
+- **Implementation**:
+  - Added `dcc.RadioItems` toggle in prediction page
+  - Demo mode: Uses hardcoded date range with dummy forecast (actuals as predictions)
+  - API mode: Calls `/dashboard/simulate` endpoint for real TFT predictions
+- **UI indicators**:
+  - API status badge (Online/Offline with latency)
+  - Window position display (e.g., "Window: 1 / 890")
+  - Forecast date range from API response
+- **Files**: `dashboard/pages/prediction.py`, `dashboard/api_client.py`
+
+### segment_id Consistency Between Training and Inference
+- **Problem**: `prepare_production_data()` created segment_id starting from 0, but training data used segment_id starting from 1
+- **Root cause**: In `assign_segments()` function, `is_gap.cumsum()` yields 0 for the first segment (no gaps detected yet)
+- **Impact**:
+  - Training data has segment_ids: `[1, 2, 3, 4, 5, 6]`
+  - Inference data had segment_ids: `[0]` (or more if gaps exist)
+  - This creates group_id like `kWh_per_hour_node1_with_weather_0` which was never seen during training
+  - While `NaNLabelEncoder(add_nan=True)` handles this gracefully (treats as unknown category), it's better to match training data format
+- **Fix**: Changed `is_gap.cumsum()` to `is_gap.cumsum() + 1` to start segment numbering from 1
+- **Files**: `src/timeseries_forecasting/models/tft_model.py` (`prepare_production_data()`)
+
+### Calendar Features Auto-Computation in Inference
+- **Problem**: `prepare_production_data()` didn't compute `day_of_week` or `day_type` - it only processed them if they already existed in the input data
+- **Impact**: Real production data without these columns would fail or require manual pre-processing
+- **Root cause analysis**:
+  - Training data uses `day_of_week` with ISO weekday encoding (1-7, Monday=1)
+  - Using pandas `.dt.dayofweek` (0-6) would create mismatched categorical values
+  - `day_type` has 4 levels (0=weekday, 1=weekend, 2=pre-holiday, 3=holiday) where 2,3 require external German holiday calendar
+- **Fix**: Added auto-computation in `prepare_production_data()`:
+  ```python
+  # day_of_week: ISO weekday 1-7 (Monday=1, Sunday=7)
+  if "day_of_week" not in df.columns and "Wochentag" not in df.columns:
+      df["day_of_week"] = df["ds"].dt.isocalendar().day
+  # day_type: 0=weekday, 1=weekend (holidays 2,3 require external data)
+  if "day_type" not in df.columns and "Tag_Typ" not in df.columns:
+      df["day_type"] = (df["ds"].dt.dayofweek >= 5).astype(int)
+  ```
+- **Note**: Holiday detection (day_type=2,3) still requires external calendar data. The auto-computed values only distinguish weekday (0) vs weekend (1).
+- **Files**: `src/timeseries_forecasting/models/tft_model.py` (`prepare_production_data()`)
+
+### Unified Preprocessing Pipeline (Architectural Refactor)
+- **Problem**: Two separate preprocessing paths could diverge and cause train/inference inconsistency:
+  - `prepare_data()` - used by training/evaluation, expected pre-computed features from CSV
+  - `prepare_production_data()` - used by inference, computed features from scratch
+- **Risk**: If feature computation logic differed between pipelines, inference accuracy would not match evaluation metrics
+- **Solution**: Refactored `prepare_data()` to call `prepare_production_data()` internally:
+  ```python
+  def prepare_data(self, df, test_size_ratio):
+      # Step 1: Use prepare_production_data() as single source of truth
+      df_clean = self.prepare_production_data(df)
+
+      # Step 2: Calculate train/val/test splits
+      ...
+  ```
+- **Benefits**:
+  - Single source of truth for feature engineering (time_idx, Fourier, calendar, segment_id)
+  - Guaranteed consistency between training, evaluation, and inference
+  - Easier maintenance - changes to preprocessing only need to be made in one place
+- **Files**: `src/timeseries_forecasting/models/tft_model.py`
+
+### Evaluation Pipeline Audit and Deduplication Option
+- **Analysis**: Comprehensive audit of evaluation pipeline for potential issues affecting MAPE
+- **Finding 1 - Duplicate Weighting** (MODERATE IMPACT):
+  - With `rolling_step_size=24` and `prediction_length=72`, each timestamp gets predicted up to 3 times:
+    - Window 1: timestamp T at horizon_idx=49
+    - Window 2: timestamp T at horizon_idx=25
+    - Window 3: timestamp T at horizon_idx=1
+  - MAPE computed over ALL prediction-actual pairs, meaning middle timestamps weighted 3x more than edges
+  - This overweights longer horizons (h+25, h+49) which typically have higher MAPE
+  - Estimated impact: ~0.5-1% MAPE inflation
+
+- **Finding 2 - No Data Leakage**: VERIFIED CORRECT
+  - Training dataset created on train data only
+  - `TimeSeriesDataSet.from_dataset()` with `predict=True` for val/test
+  - `min_prediction_idx` correctly enforces boundaries
+
+- **Finding 3 - Per-Horizon Metrics**: VERIFIED CORRECT
+  - `filter_by_horizon()` correctly filters by horizon_idx
+  - Per-horizon MAPE (h+1, h+24, h+72) unaffected by duplication
+
+- **Fix**: Added `deduplicate_for_overall` option to TFTAdapter:
+  ```python
+  adapter = get_adapter(
+      model.get_name(),
+      rolling_step_size=24,
+      deduplicate_for_overall=True,  # Keep only h+1 prediction per timestamp
+  )
+  ```
+  - When enabled, keeps only the h+1 prediction (lowest horizon_idx) per unique timestamp
+  - This gives fairer MAPE by not overweighting timestamps from multiple windows
+  - Expected MAPE improvement: ~0.5-1% lower (closer to h+1 performance)
+
+- **CLI Usage**:
+  ```bash
+  python -m timeseries_forecasting.cli.evaluate <run_id> --deduplicate
+  ```
+
+- **Files**:
+  - `src/timeseries_forecasting/evaluation/adapters.py` (TFTAdapter)
+  - `src/timeseries_forecasting/evaluate.py` (evaluate_model functions)
+  - `src/timeseries_forecasting/cli/evaluate.py` (CLI argument)

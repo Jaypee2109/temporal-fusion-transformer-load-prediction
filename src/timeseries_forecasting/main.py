@@ -13,6 +13,7 @@ This module is kept for backward compatibility with:
 The functions in this module (run_global_model, run_baseline_from_combined)
 can also be imported and used programmatically.
 """
+
 from pathlib import Path
 import pandas as pd
 import mlflow
@@ -249,6 +250,7 @@ def log_forecast_plot(y_test, y_pred, model_name):
     # Clean up local file after logging
     Path(plot_path).unlink()
 
+
 def log_predictions_csv(y_true, y_pred, artifact_subdir="predictions"):
     """
     Logs a standard predictions CSV to MLflow under artifacts/<artifact_subdir>/predictions.csv
@@ -269,6 +271,7 @@ def log_predictions_csv(y_true, y_pred, artifact_subdir="predictions"):
         local_path = os.path.join(tmpdir, "predictions.csv")
         dfp.to_csv(local_path, index=False)
         mlflow.log_artifact(local_path, artifact_path=artifact_subdir)
+
 
 def run_global_model(
     model: TFTForecaster,
@@ -448,9 +451,9 @@ def run_global_model(
 
                 mlflow.set_tags(
                     {
-                        "model": model_name,          # raw/internal e.g. "TFT"
-                        "model_display": "TFT",       # what dashboard shows
-                        "node": node_name,            # node1 / node2 / node3
+                        "model": model_name,  # raw/internal e.g. "TFT"
+                        "model_display": "TFT",  # what dashboard shows
+                        "node": node_name,  # node1 / node2 / node3
                         "model_type": "deep_learning",
                     }
                 )
@@ -488,7 +491,6 @@ def run_global_model(
                 mlflow.log_metrics({k.lower(): v for k, v in metrics.items()})
 
                 log_predictions_csv(y_test_aligned, y_pred_aligned)
-                
 
                 # Log series-specific parameters
                 mlflow.log_param("series_id", series_id)
@@ -595,9 +597,9 @@ def run_baseline_from_combined(
 
         mlflow.set_tags(
             {
-                "model": model_name,                 # raw/internal
-                "model_display": model_display,      # what dashboard shows
-                "node": node_name,                   # node1 / node2 / node3
+                "model": model_name,  # raw/internal
+                "model_display": model_display,  # what dashboard shows
+                "node": node_name,  # node1 / node2 / node3
                 "model_type": "baseline",
             }
         )

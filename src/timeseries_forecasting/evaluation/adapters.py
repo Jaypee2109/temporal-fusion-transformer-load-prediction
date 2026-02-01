@@ -84,16 +84,25 @@ class TFTAdapter(ModelAdapter):
     # TFT default quantiles from QuantileLoss
     QUANTILES = [0.02, 0.1, 0.25, 0.5, 0.75, 0.9, 0.98]
 
-    def __init__(self, rolling_step_size: Optional[int] = None):
+    def __init__(
+        self,
+        rolling_step_size: Optional[int] = None,
+        deduplicate_for_overall: bool = False,
+    ):
         """
         Initialize the TFT adapter.
 
         Args:
             rolling_step_size: Hours between forecast windows for rolling evaluation.
                              If None, uses EVALUATION_ROLLING_STEP from config.
+            deduplicate_for_overall: If True, deduplicate predictions by timestamp
+                             for overall metrics (keeps h+1 prediction per timestamp).
+                             Per-horizon metrics still use all predictions.
+                             Default False for backward compatibility.
         """
         from timeseries_forecasting.config import EVALUATION_ROLLING_STEP
         self.rolling_step_size = rolling_step_size or EVALUATION_ROLLING_STEP
+        self.deduplicate_for_overall = deduplicate_for_overall
 
     def supports_quantiles(self) -> bool:
         return True
@@ -224,6 +233,13 @@ class TFTAdapter(ModelAdapter):
         # Merge with actuals - this keeps horizon_idx aligned with predictions
         actuals_reset = actuals_df.reset_index()
         merged = pred_df_aligned.merge(actuals_reset, on="ds", how="inner")
+
+        # Optional: Deduplicate predictions for overall metrics
+        # Keep only the h+1 prediction (lowest horizon_idx) per timestamp
+        # This gives fairer MAPE by not overweighting timestamps with multiple predictions
+        if self.deduplicate_for_overall and horizon_idx is not None and "horizon_idx" in merged.columns:
+            # Sort by horizon_idx and keep first (lowest = most accurate h+1 prediction)
+            merged = merged.sort_values("horizon_idx").groupby("ds", as_index=False).first()
 
         # Extract aligned data
         y_true = pd.Series(merged["kWh"].values, index=merged["ds"].values, name="kWh")
@@ -450,7 +466,11 @@ ADAPTERS: Dict[str, type] = {
 }
 
 
-def get_adapter(model_name: str, rolling_step_size: Optional[int] = None) -> ModelAdapter:
+def get_adapter(
+    model_name: str,
+    rolling_step_size: Optional[int] = None,
+    deduplicate_for_overall: bool = False,
+) -> ModelAdapter:
     """
     Get the appropriate adapter for a model type.
 
@@ -458,6 +478,10 @@ def get_adapter(model_name: str, rolling_step_size: Optional[int] = None) -> Mod
         model_name: Name of the model (from model.get_name())
         rolling_step_size: For TFT, hours between forecast windows.
                           If None, uses EVALUATION_ROLLING_STEP from config.
+        deduplicate_for_overall: For TFT, if True, deduplicate predictions by
+                          timestamp for overall metrics (keeps h+1 prediction).
+                          This gives fairer MAPE by not overweighting timestamps
+                          that appear in multiple rolling windows.
 
     Returns:
         ModelAdapter instance
@@ -472,9 +496,12 @@ def get_adapter(model_name: str, rolling_step_size: Optional[int] = None) -> Mod
         )
 
     adapter_class = ADAPTERS[model_name]
-    # TFTAdapter accepts rolling_step_size parameter
-    if model_name == "TFT" and rolling_step_size is not None:
-        return adapter_class(rolling_step_size=rolling_step_size)
+    # TFTAdapter accepts rolling_step_size and deduplicate_for_overall parameters
+    if model_name == "TFT":
+        return adapter_class(
+            rolling_step_size=rolling_step_size,
+            deduplicate_for_overall=deduplicate_for_overall,
+        )
     return adapter_class()
 
 
