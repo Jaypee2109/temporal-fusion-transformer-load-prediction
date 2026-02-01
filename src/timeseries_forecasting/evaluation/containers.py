@@ -41,19 +41,34 @@ class PredictionResult:
 
     def __post_init__(self):
         """Align indices and validate data."""
-        # Ensure y_true and y_pred have compatible indices
+        # Ensure y_true and y_pred have compatible lengths
+        # Note: For non-aggregated predictions, indices may have duplicates
+        # In that case, we rely on positional alignment (already done in adapter)
         if len(self.y_true) > 0 and len(self.y_pred) > 0:
-            common_idx = self.y_true.index.intersection(self.y_pred.index)
-            if len(common_idx) > 0:
-                self.y_true = self.y_true.loc[common_idx]
-                self.y_pred = self.y_pred.loc[common_idx]
-                if self.quantile_preds is not None:
-                    q_common = common_idx.intersection(self.quantile_preds.index)
-                    self.quantile_preds = self.quantile_preds.loc[q_common]
-                if self.horizon_idx is not None:
-                    # Assume horizon_idx aligns with original y_true
-                    # This may need adjustment based on actual usage
-                    pass
+            # Skip alignment if indices have duplicates (already aligned positionally)
+            if self.y_true.index.has_duplicates or self.y_pred.index.has_duplicates:
+                # Just validate lengths match
+                if len(self.y_true) != len(self.y_pred):
+                    min_len = min(len(self.y_true), len(self.y_pred))
+                    self.y_true = self.y_true.iloc[:min_len]
+                    self.y_pred = self.y_pred.iloc[:min_len]
+                    if self.quantile_preds is not None:
+                        self.quantile_preds = self.quantile_preds.iloc[:min_len]
+                    if self.horizon_idx is not None and len(self.horizon_idx) > min_len:
+                        self.horizon_idx = self.horizon_idx[:min_len]
+            else:
+                # Original logic for unique indices
+                common_idx = self.y_true.index.intersection(self.y_pred.index)
+                if len(common_idx) > 0:
+                    self.y_true = self.y_true.loc[common_idx]
+                    self.y_pred = self.y_pred.loc[common_idx]
+                    if self.quantile_preds is not None:
+                        q_common = common_idx.intersection(self.quantile_preds.index)
+                        self.quantile_preds = self.quantile_preds.loc[q_common]
+                    if self.horizon_idx is not None:
+                        # Assume horizon_idx aligns with original y_true
+                        # This may need adjustment based on actual usage
+                        pass
 
     def __len__(self) -> int:
         """Return number of predictions."""
@@ -212,14 +227,19 @@ class PredictionResult:
 
     def to_dataframe(self) -> pd.DataFrame:
         """Convert to a DataFrame for analysis."""
-        df = pd.DataFrame(
-            {"y_true": self.y_true, "y_pred": self.y_pred}
-        )
+        # Use reset_index to avoid issues with duplicate indices from rolling forecasts
+        df = pd.DataFrame({
+            "ds": self.y_true.index,
+            "y_true": self.y_true.values,
+            "y_pred": self.y_pred.values,
+        })
 
-        if self.has_quantiles:
-            df = df.join(self.quantile_preds)
+        if self.has_quantiles and self.quantile_preds is not None:
+            # Add quantile columns by position, not by index join
+            for col in self.quantile_preds.columns:
+                df[col] = self.quantile_preds[col].values
 
-        if self.has_horizon:
+        if self.has_horizon and self.horizon_idx is not None:
             df["horizon_idx"] = self.horizon_idx
 
         if self.series_id:

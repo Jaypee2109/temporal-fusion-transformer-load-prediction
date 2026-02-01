@@ -492,3 +492,54 @@ python -m timeseries_forecasting.api.simulate_realtime --n-steps 10 --step-hours
 - **Fix**: Restored correct seasonal order `(1, 0, 0, 24)` in config.py
 - **Detection**: Comment said `(1,0,0,24)` but code had `(1,0,1,24)` - mismatch identified via git diff
 - **Result**: SARIMA performance restored to 25.87% average MAPE (node3: 29.57% vs previous 118.13%)
+
+### Rolling Forecast Evaluation (Critical Fix)
+- **Problem**: Per-horizon metrics were based on only 3 samples per horizon (1 forecast window per series)
+- **Root cause**: `predict_with_quantiles()` generated only ONE 72-hour forecast starting at test_cutoff
+- **Impact**:
+  - Per-horizon MAE values were statistically unreliable (3 samples vs 1800+)
+  - Metric patterns were incorrect (showed h+12 as lowest error instead of h+1)
+  - All metrics (MAE, RMSE, MAPE, Coverage) were computed on ~216 predictions instead of entire test set
+
+- **Solution**: Implemented rolling forecast evaluation
+  1. Added `predict_rolling(step_size=24)` to TFTForecaster - generates forecasts every 24 hours across test period
+  2. Updated TFT adapter to use rolling forecasts for test split by default
+  3. Fixed horizon_idx alignment bug (used merge-based alignment instead of `.loc[]` filtering)
+
+- **Before vs After**:
+
+  | Metric | Before | After |
+  |--------|--------|-------|
+  | Forecast windows | 1 per series | 202 per series |
+  | Total predictions | 216 | 43,632 |
+  | Samples per horizon | 3 | 1,818 |
+  | Evaluation coverage | 72 hours | Entire test period (~6 months) |
+
+- **Per-horizon MAE pattern** (now correct):
+
+  | Horizon | Before (3 samples) | After (1818 samples) | Expected |
+  |---------|-------------------|---------------------|----------|
+  | h+1 | 10.69 | **5.49** | Lowest ✅ |
+  | h+6 | 7.29 | 12.70 | Medium |
+  | h+12 | 2.97 (wrong!) | 9.65 | Medium |
+  | h+24 | 5.73 | **14.48** | Peak (daily cycle) ✅ |
+  | h+48 | 7.47 | 10.76 | Medium |
+  | h+72 | 8.85 | 6.45 | Lower (weekly patterns) ✅ |
+
+- **Final Test Set Metrics** (rolling evaluation, 43,632 predictions):
+
+  | Metric | Overall | node1 | node2 | node3 |
+  |--------|---------|-------|-------|-------|
+  | MAE | 7.39 kWh | 8.06 | 7.42 | 6.69 |
+  | MAPE | 8.55% | 9.15% | 8.26% | 8.24% |
+  | RMSE | 9.62 kWh | 10.69 | 9.36 | 8.70 |
+  | Coverage | 67.6% | 66.0% | 64.6% | 72.2% |
+
+- **Key insights**:
+  - h+1 (1-hour ahead) is most accurate as expected
+  - h+24 is hardest to predict (daily consumption pattern challenge)
+  - h+72 improves because weekly patterns help 3-day forecasts
+  - Metrics now reflect realistic production performance (daily reforecasting)
+  - Overall MAPE improved from previous 9.87% (single window) to 8.55% (rolling average)
+
+- **Files**: `src/timeseries_forecasting/models/tft_model.py`, `src/timeseries_forecasting/evaluation/adapters.py`

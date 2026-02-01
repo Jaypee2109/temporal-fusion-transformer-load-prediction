@@ -1,3 +1,18 @@
+"""
+Legacy training script for backward compatibility.
+
+This module provides the original training workflow. For new usage,
+prefer the modular CLI:
+
+    python -m timeseries_forecasting train --model tft
+    python -m timeseries_forecasting train --model rf --series node1_with_weather
+
+This module is kept for backward compatibility with:
+    python -m timeseries_forecasting.main
+
+The functions in this module (run_global_model, run_baseline_from_combined)
+can also be imported and used programmatically.
+"""
 from pathlib import Path
 import pandas as pd
 import mlflow

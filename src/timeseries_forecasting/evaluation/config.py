@@ -26,7 +26,7 @@ class HorizonConfig:
     horizons: List[int] = field(
         default_factory=lambda: [1, 6, 12, 24, 48, 72]
     )
-    tolerance: int = 1
+    tolerance: int = 0  # Exact horizon match for accurate per-horizon metrics
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary."""

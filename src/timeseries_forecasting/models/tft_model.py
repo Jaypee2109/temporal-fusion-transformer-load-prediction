@@ -575,6 +575,7 @@ class TFTForecaster(BaseForecaster):
         data: Dict[str, Any],
         series_id: Optional[str] = None,
         min_prediction_idx: Optional[int] = None,
+        aggregate: bool = True,
     ) -> pd.DataFrame:
         """
         Make predictions returning all quantiles for probabilistic evaluation.
@@ -587,6 +588,9 @@ class TFTForecaster(BaseForecaster):
             series_id: Specific series to return predictions for. If None, returns all.
             min_prediction_idx: Optional minimum time_idx for predictions.
                                If None, uses test_cutoff_idx from data.
+            aggregate: If True, aggregate overlapping predictions by median.
+                      If False, keep all predictions with original horizon_idx
+                      (useful for per-horizon evaluation).
 
         Returns:
             DataFrame with columns: ds, series_id, q0.02, q0.1, q0.25, q0.5, q0.75, q0.9, q0.98
@@ -666,17 +670,83 @@ class TFTForecaster(BaseForecaster):
         if len(pred_df) == 0:
             return pd.DataFrame()
 
-        # Aggregate overlapping predictions using median for each quantile
-        quantile_cols = [f"q{q}" for q in quantiles]
-        agg_dict = {col: "median" for col in quantile_cols}
-        agg_dict["horizon_idx"] = "first"  # Keep first horizon (arbitrary for overlaps)
+        if aggregate:
+            # Aggregate overlapping predictions using median for each quantile
+            quantile_cols = [f"q{q}" for q in quantiles]
+            agg_dict = {col: "median" for col in quantile_cols}
+            agg_dict["horizon_idx"] = "first"  # Keep first horizon (arbitrary for overlaps)
 
-        pred_df = pred_df.groupby("ds", as_index=False).agg(agg_dict)
+            pred_df = pred_df.groupby("ds", as_index=False).agg(agg_dict)
 
-        # Set datetime index
-        pred_df = pred_df.set_index("ds").sort_index()
+            # Set datetime index
+            pred_df = pred_df.set_index("ds").sort_index()
+        else:
+            # Keep all predictions with original horizon_idx for per-horizon evaluation
+            # Add a unique index to avoid duplicates
+            pred_df = pred_df.set_index("ds").sort_index()
 
         return pred_df
+
+    def predict_rolling(
+        self,
+        data: Dict[str, Any],
+        series_id: Optional[str] = None,
+        step_size: int = 24,
+    ) -> pd.DataFrame:
+        """
+        Generate rolling forecasts over the test period for robust evaluation.
+
+        Instead of one forecast starting at test_cutoff, generates multiple
+        non-overlapping forecast windows stepped by `step_size` hours through
+        the entire test period.
+
+        Args:
+            data: Dictionary from prepare_data()
+            series_id: Specific series to return predictions for. If None, returns all.
+            step_size: Hours between forecast starting points (default: 24).
+                      Use 72 for non-overlapping windows, 24 for denser sampling.
+
+        Returns:
+            DataFrame with columns: q0.02...q0.98, horizon_idx, forecast_start
+            Index is datetime (ds column). Contains all predictions from all windows.
+        """
+        full_data = data["data"]
+        test_cutoff = data["test_cutoff_idx"]
+        max_time_idx = int(full_data["time_idx"].max())
+        prediction_length = self.max_prediction_length
+
+        # Calculate forecast starting points
+        forecast_starts = list(range(
+            test_cutoff,
+            max_time_idx - prediction_length + 1,
+            step_size
+        ))
+
+        all_predictions = []
+
+        for start_idx in forecast_starts:
+            # Generate forecast from this starting point
+            quantile_df = self.predict_with_quantiles(
+                data,
+                series_id=series_id,
+                min_prediction_idx=start_idx,
+                aggregate=False,
+            )
+
+            if len(quantile_df) > 0:
+                # Add forecast window identifier
+                quantile_df = quantile_df.reset_index()
+                quantile_df["forecast_start"] = start_idx
+                all_predictions.append(quantile_df)
+
+        if not all_predictions:
+            return pd.DataFrame()
+
+        # Combine all forecast windows
+        combined = pd.concat(all_predictions, ignore_index=True)
+        combined = combined.set_index("ds").sort_index()
+
+        return combined
 
     def save_artifacts_for_mlflow(self, artifact_dir: str) -> None:
         """
