@@ -234,6 +234,26 @@ def log_forecast_plot(y_test, y_pred, model_name):
     # Clean up local file after logging
     Path(plot_path).unlink()
 
+def log_predictions_csv(y_true, y_pred, artifact_subdir="predictions"):
+    """
+    Logs a standard predictions CSV to MLflow under artifacts/<artifact_subdir>/predictions.csv
+    Required columns for dashboard: Date_Time, y_true, y_pred
+    """
+    import tempfile
+    import os
+
+    dfp = pd.DataFrame(
+        {
+            "Date_Time": pd.to_datetime(y_true.index),
+            "y_true": y_true.values,
+            "y_pred": y_pred.values,
+        }
+    )
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        local_path = os.path.join(tmpdir, "predictions.csv")
+        dfp.to_csv(local_path, index=False)
+        mlflow.log_artifact(local_path, artifact_path=artifact_subdir)
 
 def run_global_model(
     model: TFTForecaster,
@@ -410,10 +430,12 @@ def run_global_model(
             with mlflow.start_run(run_name=f"{model_name}_{series_id}", nested=True):
                 # Set tags for easy filtering
                 node_name = series_id.replace("_with_weather", "")
+
                 mlflow.set_tags(
                     {
-                        "model": model_name,
-                        "node": node_name,
+                        "model": model_name,          # raw/internal e.g. "TFT"
+                        "model_display": "TFT",       # what dashboard shows
+                        "node": node_name,            # node1 / node2 / node3
                         "model_type": "deep_learning",
                     }
                 )
@@ -449,6 +471,9 @@ def run_global_model(
                 # Evaluate
                 metrics = evaluate_forecast(y_test_aligned, y_pred_aligned)
                 mlflow.log_metrics({k.lower(): v for k, v in metrics.items()})
+
+                log_predictions_csv(y_test_aligned, y_pred_aligned)
+                
 
                 # Log series-specific parameters
                 mlflow.log_param("series_id", series_id)
@@ -544,11 +569,20 @@ def run_baseline_from_combined(
     # Start MLflow Run
     with mlflow.start_run(run_name=f"{model_name}_{series_id}"):
         # Set tags for easy filtering in MLflow UI
+        # Pretty display name for dashboard
+        model_display = {
+            "ETS_HoltWinters": "Holt Winters",
+            "SARIMA": "SARIMA",
+            "RandomForest": "Random Forest",
+        }.get(model_name, model_name)
+
         node_name = series_id.replace("_with_weather", "")
+
         mlflow.set_tags(
             {
-                "model": model_name,
-                "node": node_name,
+                "model": model_name,                 # raw/internal
+                "model_display": model_display,      # what dashboard shows
+                "node": node_name,                   # node1 / node2 / node3
                 "model_type": "baseline",
             }
         )
@@ -727,6 +761,7 @@ def run_baseline_from_combined(
         # Evaluate
         metrics = evaluate_forecast(y_test, y_pred)
         mlflow.log_metrics({k.lower(): v for k, v in metrics.items()})
+        log_predictions_csv(y_test, y_pred)
 
         # Log plot
         log_forecast_plot(y_test, y_pred, f"{model_name}_{series_id}")
@@ -744,6 +779,13 @@ def run_baseline_from_combined(
 
 
 def main():
+    # Set the experiment name once
+    REPO_ROOT = Path(__file__).resolve().parents[2]
+    MLRUNS_DIR = REPO_ROOT / "mlruns"
+    MLRUNS_DIR.mkdir(exist_ok=True)
+
+    mlflow.set_tracking_uri(MLRUNS_DIR.as_uri())
+
     # Set the experiment name once
     mlflow.set_experiment("Load_Forecasting")
 
@@ -764,10 +806,15 @@ def main():
 
     # Select which series to use for baseline models
     # Default: use node3_with_weather (or first available if not found)
-    baseline_series_id = "node2_with_weather"
-    if baseline_series_id not in series_ids:
-        baseline_series_id = series_ids[0]
-        print(f"Using {baseline_series_id} for baseline models")
+    baseline_series_ids = [
+        "node1_with_weather",
+        "node2_with_weather",
+        "node3_with_weather",
+    ]
+    # Fallback: wenn Name anders ist, nur die existierenden nehmen
+    baseline_series_ids = [sid for sid in baseline_series_ids if sid in series_ids]
+    if not baseline_series_ids:
+        baseline_series_ids = series_ids[:3]
 
     # Create model instances
     arima_model = ArimaForecaster(
@@ -791,35 +838,35 @@ def main():
         use_weather_features=RF_USE_WEATHER_FEATURES,
     )
 
-    # Run baseline models using combined dataset
-    # print("\n" + "=" * 60)
-    # print("Running Baseline Models (using combined preprocessed dataset)")
-    # print("=" * 60)
-    #
-    # run_baseline_from_combined(
-    #    arima_model,
-    #    combined_df,
-    #    baseline_series_id,
-    #    TEST_SIZE_RATIO,
-    #    data_source,
-    #    data_hash,
-    # )
-    # run_baseline_from_combined(
-    #    ets_model,
-    #    combined_df,
-    #    baseline_series_id,
-    #    TEST_SIZE_RATIO,
-    #    data_source,
-    #    data_hash,
-    # )
-    # run_baseline_from_combined(
-    #    rf_model,
-    #    combined_df,
-    #    baseline_series_id,
-    #    TEST_SIZE_RATIO,
-    #    data_source,
-    #    data_hash,
-    # )
+    print("\n" + "=" * 60)
+    print("Running Baseline Models (all 3 stations)")
+    print("=" * 60)
+
+    for sid in baseline_series_ids:
+        run_baseline_from_combined(
+            arima_model,
+            combined_df,
+            sid,
+            TEST_SIZE_RATIO,
+            data_source,
+            data_hash,
+        )
+        run_baseline_from_combined(
+            ets_model,
+            combined_df,
+            sid,
+            TEST_SIZE_RATIO,
+            data_source,
+            data_hash,
+        )
+        run_baseline_from_combined(
+            rf_model,
+            combined_df,
+            sid,
+            TEST_SIZE_RATIO,
+            data_source,
+            data_hash,
+        )
 
     ## 4. Run TFT (global multi-series model)
     print("\n" + "=" * 80)

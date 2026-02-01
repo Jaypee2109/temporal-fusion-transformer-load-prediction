@@ -23,12 +23,17 @@ layout = html.Div([
                                     [
                                         html.Span([
                                             html.I(className="bi bi-pin-map me-2"),
-                                            html.P("Motivation", className="lead d-inline")
+                                            html.P("Goal and Motivation", className="lead d-inline")
                                         ]),
-                                        html.P("Lorem ipsum dolor sit amet, consetetur sadipscing elitr, sed diam nonumy eirmod tempor invidunt ut labore et dolore magna aliquyam erat, sed diam voluptua. At vero eos et accusam et justo duo dolores et ea rebum. Stet clita kasd gubergren, no sea takimata sanctus est Lorem ipsum dolor sit amet. Lorem ipsum dolor sit amet, consetetur sadipscing elitr, sed diam nonumy eirmod tempor invidunt ut labore et dolore magna aliquyam erat, sed diam voluptua. At vero eos et accusam et justo duo dolores et ea rebum. Stet clita kasd gubergren, no sea takimata sanctus est Lorem ipsum dolor sit amet. ")
+                                        html.P("The goal of this project is to develop a robust short-term forecasting model that improves " \
+                                        "prediction quality compared to a baseline approach, with a particular focus on evaluating whether the " \
+                                        "integration of external weather data can significantly enhance forecast accuracy.\nAccurate short-term load " \
+                                        "forecasting is essential for the stable and efficient operation of modern energy systems. Reliable 24-hour " \
+                                        "forecasts enable the early detection of load peaks, support optimal utilization of local distribution " \
+                                        "networks, and help avoid costly balancing energy.")
                                     ],
                                     fluid=True,
-                                    className="card-2 shadow rounded-3 py-3 mb-3" 
+                                    className="card-2 shadow rounded-3 p-3 mb-3 h-100" 
                                 )
                             ),
                                 
@@ -39,12 +44,18 @@ layout = html.Div([
                                     [
                                         html.Span([
                                             html.I(className="bi bi-pin-map me-2"),
-                                            html.P("Original Work", className="lead d-inline")
+                                            html.P("Data Origin", className="lead d-inline")
                                         ]),
-                                        html.P("Lorem ipsum dolor sit amet, consetetur sadipscing elitr, sed diam nonumy eirmod tempor invidunt ut labore et dolore magna aliquyam erat, sed diam voluptua. At vero eos et accusam et justo duo dolores et ea rebum. Stet clita kasd gubergren, no sea takimata sanctus est Lorem ipsum dolor sit amet. Lorem ipsum dolor sit amet, consetetur sadipscing elitr, sed diam nonumy eirmod tempor invidunt ut labore et dolore magna aliquyam erat, sed diam voluptua. At vero eos et accusam et justo duo dolores et ea rebum. Stet clita kasd gubergren, no sea takimata sanctus est Lorem ipsum dolor sit amet. ")
+                                        html.P(["The data for the three transformers for the period from January 1, 2019, to December 25, 2021, is "
+                                                "taken from the paper \"", 
+                                                html.A("Short-Term Electricity Load Forecasting Using the Temporal Fusion Transformer: Effect of Grid Hierarchies and Data Sources", 
+                                                       href="https://dl.acm.org/doi/abs/10.1145/3575813.3597345", 
+                                                       style={"text-decoration":"none"}),
+                                                "\" by Elena Giacomazzi et al. The weather data was taken from the OpenMeteo website at coordinates "
+                                                "50.038318765699806 and 10.514404048762243."])
                                     ],
                                     fluid=True,
-                                    className="card-2 shadow rounded-3 py-3 mb-3"
+                                    className="card-2 shadow rounded-3 p-3 mt-3 mb-3 h-75"
                                 )
                             )
                         ]),
@@ -56,16 +67,21 @@ layout = html.Div([
                                             html.I(className="bi bi-bar-chart-line me-2"),
                                             html.P("Dashboard Features", className="lead d-inline")
                                         ]),
-                                        html.P("Lorem ipsum dolor sit amet, consetetur sadipscing elitr, sed diam nonumy eirmod tempor invidunt ut labore et dolore magna aliquyam erat, sed diam voluptua. At vero eos et accusam et justo duo dolores et ea rebum. Stet clita kasd gubergren, no sea takimata sanctus est Lorem ipsum dolor sit amet. Lorem ipsum dolor sit amet, consetetur sadipscing elitr, sed diam nonumy eirmod tempor invidunt ut labore et dolore magna aliquyam erat, sed diam voluptua. At vero eos et accusam et justo duo dolores et ea rebum. Stet clita kasd gubergren, no sea takimata sanctus est Lorem ipsum dolor sit amet. ")
+                                        html.P("This dashboard is primarily intended to display the next day's electricity load for all three " \
+                                        "stations depending on the weather. The forecast is to be compared using standard load profiles and, if " \
+                                        "necessary, warn the user if potential load peaks are likely to occur. In addition, users should be able " \
+                                        "to view the overall performance of the forecast model. To this end, the model is compared with other forecast " \
+                                        "models and evaluated using several metrics. Furthermore, it should be possible to obtain a general overview " \
+                                        "of the structure of the data and to show potential dependencies between the data.")
                                     ],
                                     fluid=True,
-                                    className="card-2 shadow rounded-3 p-3 mb-3"
+                                    className="card-2 shadow rounded-3 p-3 mb-3 h-100"
                                 )
                             )
                         ]),
                     ],
                     fluid=True,
-                    className="card-1 py-2 shadow rounded-3"
+                    className="card-1 py-5 shadow rounded-3"
                 ),
                 className="page-div pt-3"
             )

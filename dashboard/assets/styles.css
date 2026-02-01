@@ -94,3 +94,26 @@ body, html {
     background-color: #111111;
     border-top: 3px solid #636efa !important;
 }
+.alert-modal-content {
+    border: 4px solid #FFD24D !important;  
+    border-radius: 12px;              
+    background-color: #FDFDFD;
+}
+
+.legend-row {
+    display: flex;
+    align-items: flex-start;
+    margin-bottom: 8px;
+}
+
+.legend-dot {
+    width: 10px;
+    height: 10px;
+    min-width: 10px;
+    min-height: 10px;
+    border-radius: 50%;
+    margin-right: 10px;
+    margin-left: 21px;
+    margin-top: 4px;
+    flex: 0 0 auto;
+}
