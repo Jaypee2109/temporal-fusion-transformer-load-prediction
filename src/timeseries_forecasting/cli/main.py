@@ -1,0 +1,134 @@
+"""
+Unified CLI for timeseries forecasting pipeline.
+
+This module provides the main entry point for all CLI commands.
+Each subcommand is implemented in a separate module within the cli package.
+
+Usage:
+    python -m timeseries_forecasting <command> [options]
+
+Commands:
+    preprocess  Prepare raw data for training
+    train       Train a forecasting model (TFT, ARIMA, ETS, RF)
+    evaluate    Evaluate a trained model
+    serve       Start the inference API server
+    info        Show data or model information
+    mlflow      Start MLflow UI
+"""
+import argparse
+import subprocess
+import sys
+
+
+def main():
+    """Main entry point for the CLI."""
+    parser = argparse.ArgumentParser(
+        prog="timeseries_forecasting",
+        description="Energy Load Forecasting CLI - Unified interface for the forecasting pipeline",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+Examples:
+  # Prepare data
+  python -m timeseries_forecasting preprocess data/raw/*.csv -o data/combined.csv
+
+  # Train TFT model
+  python -m timeseries_forecasting train --model tft
+
+  # Train with custom hyperparameters
+  python -m timeseries_forecasting train --model tft --hidden-size 64 --learning-rate 0.001
+
+  # Evaluate a trained model
+  python -m timeseries_forecasting evaluate --run-id <mlflow_run_id>
+
+  # Start inference API server
+  python -m timeseries_forecasting serve --run-id <mlflow_run_id>
+
+  # Show dataset info
+  python -m timeseries_forecasting info --data data/combined.csv
+
+  # Show model info
+  python -m timeseries_forecasting info --run-id <mlflow_run_id>
+
+  # Start MLflow UI
+  python -m timeseries_forecasting mlflow --port 5000
+        """,
+    )
+
+    subparsers = parser.add_subparsers(dest="command", help="Available commands")
+
+    # Import and register subcommands
+    from timeseries_forecasting.cli import enrich, preprocess, train, evaluate, serve, info
+
+    enrich.register(subparsers)
+    preprocess.register(subparsers)
+    train.register(subparsers)
+    evaluate.register(subparsers)
+    serve.register(subparsers)
+    info.register(subparsers)
+
+    # MLflow subcommand (simple, no separate module needed)
+    mlflow_parser = subparsers.add_parser(
+        "mlflow",
+        help="Start MLflow UI for experiment tracking",
+        description="Start the MLflow UI to view and compare experiment runs.",
+    )
+    mlflow_parser.add_argument(
+        "--port", type=int, default=5000, help="Port to run MLflow UI on (default: 5000)"
+    )
+    mlflow_parser.add_argument(
+        "--host", default="127.0.0.1", help="Host to bind MLflow UI to (default: 127.0.0.1)"
+    )
+    mlflow_parser.add_argument(
+        "--backend-store-uri",
+        default=None,
+        help="MLflow backend store URI (default: ./mlruns)",
+    )
+
+    # Parse arguments
+    args = parser.parse_args()
+
+    # If no command provided, print help
+    if args.command is None:
+        parser.print_help()
+        sys.exit(0)
+
+    # Dispatch to appropriate handler
+    if args.command == "enrich":
+        enrich.run(args)
+    elif args.command == "preprocess":
+        preprocess.run(args)
+    elif args.command == "train":
+        train.run(args)
+    elif args.command == "evaluate":
+        evaluate.run(args)
+    elif args.command == "serve":
+        serve.run(args)
+    elif args.command == "info":
+        info.run(args)
+    elif args.command == "mlflow":
+        run_mlflow(args)
+    else:
+        parser.print_help()
+        sys.exit(1)
+
+
+def run_mlflow(args):
+    """Start MLflow UI."""
+    cmd = ["mlflow", "ui", "--host", args.host, "--port", str(args.port)]
+    if args.backend_store_uri:
+        cmd.extend(["--backend-store-uri", args.backend_store_uri])
+
+    print(f"Starting MLflow UI at http://{args.host}:{args.port}")
+    print("Press Ctrl+C to stop")
+
+    try:
+        subprocess.run(cmd, check=True)
+    except FileNotFoundError:
+        print("Error: mlflow command not found. Install it with: pip install mlflow")
+        sys.exit(1)
+    except KeyboardInterrupt:
+        print("\nMLflow UI stopped")
+
+
+if __name__ == "__main__":
+    main()

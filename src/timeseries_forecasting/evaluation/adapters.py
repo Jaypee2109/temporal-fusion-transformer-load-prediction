@@ -36,6 +36,7 @@ class ModelAdapter(ABC):
         data: Dict[str, Any],
         split: str,
         series_id: Optional[str] = None,
+        use_rolling: bool = True,
     ) -> PredictionResult:
         """
         Extract predictions for a given split.
@@ -45,6 +46,8 @@ class ModelAdapter(ABC):
             data: Data dict from model.prepare_data()
             split: Which split ('train', 'val', 'test')
             series_id: Optional series ID for multi-series models
+            use_rolling: For test split, use rolling forecast evaluation
+                        (generates multiple forecast windows for robust metrics)
 
         Returns:
             PredictionResult with predictions and actuals
@@ -75,10 +78,22 @@ class TFTAdapter(ModelAdapter):
     - 7 quantile predictions
     - Train/val/test split support
     - Multi-series support
+    - Rolling forecast evaluation for test set
     """
 
     # TFT default quantiles from QuantileLoss
     QUANTILES = [0.02, 0.1, 0.25, 0.5, 0.75, 0.9, 0.98]
+
+    def __init__(self, rolling_step_size: Optional[int] = None):
+        """
+        Initialize the TFT adapter.
+
+        Args:
+            rolling_step_size: Hours between forecast windows for rolling evaluation.
+                             If None, uses EVALUATION_ROLLING_STEP from config.
+        """
+        from timeseries_forecasting.config import EVALUATION_ROLLING_STEP
+        self.rolling_step_size = rolling_step_size or EVALUATION_ROLLING_STEP
 
     def supports_quantiles(self) -> bool:
         return True
@@ -95,12 +110,17 @@ class TFTAdapter(ModelAdapter):
         data: Dict[str, Any],
         split: str,
         series_id: Optional[str] = None,
+        use_rolling: bool = True,
     ) -> PredictionResult:
         """
         Extract TFT predictions including all quantiles.
 
         Uses predict_with_quantiles() to get all 7 quantile predictions
         for probabilistic evaluation metrics.
+
+        For test split with use_rolling=True, generates forecasts at multiple
+        starting points (every 24 hours) across the entire test period for
+        statistically robust per-horizon metrics.
         """
         full_data = data["data"]
         val_cutoff_idx = data["val_cutoff_idx"]
@@ -142,10 +162,17 @@ class TFTAdapter(ModelAdapter):
         y_pred = None
 
         try:
-            # Use predict_with_quantiles for full probabilistic output
-            quantile_df = model.predict_with_quantiles(
-                data, series_id=series_id, min_prediction_idx=min_pred_idx
-            )
+            # Use rolling forecasts for test split for robust per-horizon metrics
+            if split == "test" and use_rolling:
+                quantile_df = model.predict_rolling(
+                    data, series_id=series_id, step_size=self.rolling_step_size
+                )
+            else:
+                # Single window for train/val or when rolling disabled
+                quantile_df = model.predict_with_quantiles(
+                    data, series_id=series_id, min_prediction_idx=min_pred_idx,
+                    aggregate=False,
+                )
 
             if not quantile_df.empty:
                 # Extract point prediction (median = q0.5)
@@ -182,16 +209,32 @@ class TFTAdapter(ModelAdapter):
             )
 
         # Get actual values
-        y_true = split_data.set_index("ds")["kWh"]
+        actuals_df = split_data.set_index("ds")[["kWh"]]
 
-        # Align predictions with actuals
-        common_idx = y_true.index.intersection(y_pred.index)
-        y_true = y_true.loc[common_idx]
-        y_pred = y_pred.loc[common_idx]
+        # Always use merge-based alignment to preserve horizon_idx correctly
+        # This ensures horizon_idx stays aligned with predictions after filtering/reordering
+        pred_df_aligned = y_pred.reset_index()
+        pred_df_aligned = pred_df_aligned.rename(columns={"ds": "ds", y_pred.name or 0: "y_pred"})
         if quantile_preds is not None:
-            quantile_preds = quantile_preds.loc[common_idx]
-        if horizon_idx is not None and len(horizon_idx) > len(common_idx):
-            horizon_idx = horizon_idx[: len(common_idx)]
+            for col in quantile_preds.columns:
+                pred_df_aligned[col] = quantile_preds[col].values
+        if horizon_idx is not None:
+            pred_df_aligned["horizon_idx"] = horizon_idx
+
+        # Merge with actuals - this keeps horizon_idx aligned with predictions
+        actuals_reset = actuals_df.reset_index()
+        merged = pred_df_aligned.merge(actuals_reset, on="ds", how="inner")
+
+        # Extract aligned data
+        y_true = pd.Series(merged["kWh"].values, index=merged["ds"].values, name="kWh")
+        y_pred = pd.Series(merged["y_pred"].values, index=merged["ds"].values, name="y_pred")
+        if quantile_preds is not None:
+            q_cols = [c for c in merged.columns if c.startswith("q")]
+            quantile_preds = pd.DataFrame(
+                merged[q_cols].values, index=merged["ds"].values, columns=q_cols
+            )
+        if horizon_idx is not None:
+            horizon_idx = merged["horizon_idx"].values
 
         return PredictionResult(
             y_true=y_true,
@@ -228,6 +271,7 @@ class ARIMAAdapter(ModelAdapter):
         data: Dict[str, Any],
         split: str,
         series_id: Optional[str] = None,
+        use_rolling: bool = True,
     ) -> PredictionResult:
         """Extract ARIMA predictions."""
         if split == "train":
@@ -291,6 +335,7 @@ class ETSAdapter(ModelAdapter):
         data: Dict[str, Any],
         split: str,
         series_id: Optional[str] = None,
+        use_rolling: bool = True,
     ) -> PredictionResult:
         """Extract ETS predictions."""
         if split == "train":
@@ -353,6 +398,7 @@ class RandomForestAdapter(ModelAdapter):
         data: Dict[str, Any],
         split: str,
         series_id: Optional[str] = None,
+        use_rolling: bool = True,
     ) -> PredictionResult:
         """Extract RandomForest predictions."""
         if split == "train":
@@ -404,12 +450,14 @@ ADAPTERS: Dict[str, type] = {
 }
 
 
-def get_adapter(model_name: str) -> ModelAdapter:
+def get_adapter(model_name: str, rolling_step_size: Optional[int] = None) -> ModelAdapter:
     """
     Get the appropriate adapter for a model type.
 
     Args:
         model_name: Name of the model (from model.get_name())
+        rolling_step_size: For TFT, hours between forecast windows.
+                          If None, uses EVALUATION_ROLLING_STEP from config.
 
     Returns:
         ModelAdapter instance
@@ -422,7 +470,12 @@ def get_adapter(model_name: str) -> ModelAdapter:
         raise ValueError(
             f"No adapter for model: {model_name}. Available: {available}"
         )
-    return ADAPTERS[model_name]()
+
+    adapter_class = ADAPTERS[model_name]
+    # TFTAdapter accepts rolling_step_size parameter
+    if model_name == "TFT" and rolling_step_size is not None:
+        return adapter_class(rolling_step_size=rolling_step_size)
+    return adapter_class()
 
 
 def register_adapter(model_name: str, adapter_class: type) -> None:

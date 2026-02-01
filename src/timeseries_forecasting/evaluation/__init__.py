@@ -81,6 +81,14 @@ from .adapters import (
 # Metrics (available via MetricRegistry)
 from .metrics import MetricRegistry
 
+# Conformal prediction / interval calibration
+from .conformal import (
+    CalibrationResult,
+    calibrate_from_validation,
+    apply_calibration,
+    compute_conformity_scores,
+)
+
 # Legacy compatibility - keep the old function working
 from .evaluation import evaluate_forecast, mape
 
@@ -114,6 +122,11 @@ __all__ = [
     "register_adapter",
     # Metrics
     "MetricRegistry",
+    # Conformal prediction
+    "CalibrationResult",
+    "calibrate_from_validation",
+    "apply_calibration",
+    "compute_conformity_scores",
     # Legacy
     "evaluate_forecast",
     "mape",

@@ -1,0 +1,29 @@
+{
+  "run_id": "3afc9e4f8f42433d9234291b2b380faf",
+  "generated_at": "20260130_012634",
+  "model_name": "TFT",
+  "model_params": {
+    "model_type": "TemporalFusionTransformer",
+    "max_encoder_length": 336,
+    "max_prediction_length": 72,
+    "hidden_size": 32,
+    "attention_head_size": 4,
+    "dropout": 0.1,
+    "hidden_continuous_size": 16,
+    "learning_rate": 0.01,
+    "batch_size": 128,
+    "max_epochs": 50,
+    "patience": 10,
+    "random_state": 42,
+    "use_future_weather": true,
+    "use_lag_features": false
+  },
+  "files": [
+    "evaluation_result.json",
+    "evaluation_summary.txt",
+    "predictions.parquet",
+    "predictions.csv",
+    "error_analysis.json",
+    "metrics_table.csv"
+  ]
+}

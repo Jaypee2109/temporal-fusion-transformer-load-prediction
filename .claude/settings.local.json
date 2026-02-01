@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python -c:*)",
+      "Bash(while read dir)",
+      "Bash(do find \"$dir\" -name \"evaluation_result.json\" -o -name \"params.yaml\")",
+      "Bash(done)",
+      "WebFetch(domain:www.officeholidays.com)",
+      "Bash(find:*)"
+    ]
+  }
+}

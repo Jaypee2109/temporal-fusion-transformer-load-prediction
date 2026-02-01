@@ -1,15 +1,27 @@
+# Core Data Science
 pandas
-holoviews
+numpy
 scikit-learn
-statsmodels
-mlflow
+scipy
 matplotlib
+
+# Time Series
+statsmodels
 holidays
-torch>=1.10.0
 pytorch-forecasting>=1.0.0
-pytorch-lightning>=1.9.0,<2.0.0
+pytorch-lightning>=2.0.0
+torch>=2.0.0
+
+# Experiment Tracking
+mlflow
 
 # Inference API
 fastapi>=0.100.0
 uvicorn>=0.22.0
 pydantic>=2.0.0
+
+# Dashboard
+dash>=2.14.0
+dash-bootstrap-components>=1.5.0
+dash-leaflet>=1.0.0
+plotly>=5.18.0
