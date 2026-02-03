@@ -5,6 +5,8 @@
 **Status**: FINISHED
 **Model**: Temporal Fusion Transformer (TFT)
 
+> **Note**: This report documents **single-window evaluation** for run `5bf10748`. Metrics here (9.87% MAPE, 216 predictions) are based on one forecast window per series. For **rolling evaluation** results (8.55% MAPE, 43,632 predictions across 606 windows), see [PROJECT_REPORT.md](PROJECT_REPORT.md) Section 8.
+
 ---
 
 ## 1. Model Configuration
@@ -281,7 +283,7 @@ Post-hoc conformal prediction calibration addresses the under-coverage issue by 
 
 **Usage**:
 ```bash
-python -m timeseries_forecasting.evaluate --run-id 5bf10748694e4f3f871798165e6d1d8b \
+python -m timeseries_forecasting evaluate --run-id 5bf10748694e4f3f871798165e6d1d8b \
     --calibrate-intervals --target-coverage 0.90
 ```
 

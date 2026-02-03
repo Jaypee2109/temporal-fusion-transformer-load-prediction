@@ -242,7 +242,7 @@
 ### Usage
 ```bash
 # Start server
-python -m timeseries_forecasting.api.inference_server --run-id <MLFLOW_RUN_ID>
+python -m timeseries_forecasting serve --run-id <MLFLOW_RUN_ID>
 
 # Or with uvicorn
 uvicorn timeseries_forecasting.api.inference_server:app --host 0.0.0.0 --port 8000
@@ -379,7 +379,7 @@ python -m timeseries_forecasting.api.simulate_realtime --n-steps 10 --step-hours
 **Recommended interpretation:**
 1. **TFT (9.87%)** = True 72-hour forecasting performance
 2. **SARIMA (25.87%)** = Fair statistical baseline for 72h forecasting
-3. **TFT vs SARIMA** = **62% relative improvement** (fair comparison)
+3. **TFT vs SARIMA** = **67% relative improvement** (rolling eval: 8.55% vs 25.87%)
 4. **RF (11.85%)** = Informative lower bound with perfect concurrent information (not a baseline!)
 
 **Why SARIMA struggles vs TFT:**
@@ -405,10 +405,10 @@ python -m timeseries_forecasting.api.simulate_realtime --n-steps 10 --step-hours
 - **Usage**:
   ```bash
   # Evaluate with calibrated intervals
-  python -m timeseries_forecasting.evaluate --run-id <ID> --calibrate-intervals
+  python -m timeseries_forecasting evaluate --run-id <ID> --calibrate-intervals
 
   # Custom target coverage (90%)
-  python -m timeseries_forecasting.evaluate --run-id <ID> --calibrate-intervals --target-coverage 0.90
+  python -m timeseries_forecasting evaluate --run-id <ID> --calibrate-intervals --target-coverage 0.90
   ```
 - **Results** (best TFT model, run `5bf10748694e4f3f871798165e6d1d8b`):
 
@@ -440,46 +440,7 @@ python -m timeseries_forecasting.api.simulate_realtime --n-steps 10 --step-hours
 
 ---
 
-## Configuration Summary
-
-| Parameter | Value | Rationale |
-|-----------|-------|-----------|
-| `FORECAST_HORIZON` | 72 hours | 3-day ahead prediction |
-| `TFT_MAX_ENCODER_LENGTH` | 336 hours | 14 days history |
-| `TFT_LEARNING_RATE` | 0.01 | Stable training with Fourier features |
-| `TFT_USE_FUTURE_WEATHER` | True | Weather forecasts available |
-| `TFT_USE_LAG_FEATURES` | False | Redundant for attention-based model |
-| `min_segment_hours` | 168 hours | Filter segments < 1 week |
-| `outlier_threshold` | 500 kWh | Catches sensor errors (max normal ~205 kWh) |
-| `TIME_IDX_EPOCH` | 2019-01-01 | Fixed reference for production |
-
----
-
-## Feature Summary
-
-### Temporal Features
-| Feature | Type | TFT | RF | Notes |
-|---------|------|-----|-----|-------|
-| `hour_of_day` | int [0-23] | - | ✅ | Raw integer for tree splits |
-| `day_of_year` | int [1-366] | - | ✅ | Raw integer for tree splits |
-| `hour_sin/cos` | float [-1,1] | ✅ | - | Fourier encoding for cyclicity |
-| `day_sin/cos` | float [-1,1] | ✅ | - | Fourier encoding for cyclicity |
-
-### Calendar Features (Both Models)
-| Feature | Type | Values | Notes |
-|---------|------|--------|-------|
-| `day_of_week` | categorical | 1-7 | Mon(1) to Sun(7), ISO convention |
-| `day_type` | categorical | 0-3 | 0=weekday, 1=weekend, 2=pre-holiday, 3=holiday |
-
-### Weather Features
-| Feature | Type | TFT Classification | Notes |
-|---------|------|-------------------|-------|
-| `temperature_2m (°C)` | float | Known real* | Primary seasonal driver |
-| `cloud_cover (%)` | float | Known real* | Solar/heating proxy |
-| `wind_speed_100m (km/h)` | float | Known real* | HVAC load impact |
-| `weather_code` | categorical | Known cat* | 0/1/2 weather type |
-
-*Known if `TFT_USE_FUTURE_WEATHER=True` (weather forecasts available in production)
+> **Note**: For a complete configuration reference and feature summary, see [PROJECT_REPORT.md](PROJECT_REPORT.md) Appendix A and Section 4.3.
 
 ---
 

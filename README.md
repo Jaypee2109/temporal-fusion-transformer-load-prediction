@@ -1,10 +1,10 @@
 # Energy Load Forecasting
 
-This repository contains a **Temporal Fusion Transformer (TFT)** based forecasting system for electricity load prediction, developed as part of the **Data Science & AI (DSAI)** course at Leipzig University.
+A **Temporal Fusion Transformer (TFT)** based forecasting system for 72-hour electricity load prediction across 3 transformer stations in Hassfurt, Germany. Developed as part of the **Data Science & AI (DSAI)** course at Leipzig University. Achieves **8.55% MAPE** on rolling evaluation (43,632 predictions).
 
 ---
 
-## 1. Project Setup
+## 1. Setup
 
 ### 1.1 Clone Repository
 
@@ -38,27 +38,50 @@ pip install -e .
 
 ## 2. Quick Start
 
-### 2.1 Train the TFT Model
+| Step | Command                                                   | Description                                  |
+| ---- | --------------------------------------------------------- | -------------------------------------------- |
+| 1    | `python -m timeseries_forecasting train --model tft`      | Train the TFT model on all 3 nodes           |
+| 2    | `python -m timeseries_forecasting mlflow`                 | View results at http://localhost:5000        |
+| 3    | `python -m timeseries_forecasting evaluate --run-id <ID>` | Evaluate with rolling forecasts              |
+| 4    | `python -m timeseries_forecasting serve --run-id <ID>`    | Start inference API at http://localhost:8000 |
+| 5    | `python dashboard/app.py`                                 | Start dashboard at http://localhost:8050     |
 
-```bash
-python -m timeseries_forecasting.main
-```
-
-This trains the TFT model on all 3 nodes and logs results to MLflow. After training, note the **run ID** from the console output (e.g., `7bcda47c87384298ba81866bd77a1e8e`).
-
-### 2.2 View Training Results
-
-```bash
-mlflow ui
-```
-
-Open `http://localhost:5000` to view experiments, metrics, and artifacts.
+After training, note the **MLflow run ID** from console output (e.g., `7bcda47c87384298ba81866bd77a1e8e`).
 
 ---
 
-## 3. Inference API (Production)
+## 3. CLI Reference
 
-The recommended architecture for production is a **server-client** setup:
+All commands are available via `python -m timeseries_forecasting <command>`.
+
+| Command      | Description                                      | Key Flags                                                                 |
+| ------------ | ------------------------------------------------ | ------------------------------------------------------------------------- |
+| `enrich`     | Add weather data and features to raw energy data | `--input`, `--output`                                                     |
+| `preprocess` | Validate, clean, and prepare raw data            | `--input`, `--output`, `--min-segment-hours`                              |
+| `train`      | Train a forecasting model                        | `--model {tft,arima,ets,rf,all}`, `--hidden-size`, `--learning-rate`      |
+| `evaluate`   | Re-evaluate a trained model                      | `--run-id`, `--calibrate-intervals`, `--target-coverage`, `--deduplicate` |
+| `serve`      | Start the FastAPI inference server               | `--run-id`, `--port`, `--host`                                            |
+| `info`       | Show data or model information                   | `--data <path>` or `--run-id <id>`                                        |
+| `mlflow`     | Start MLflow UI                                  | `--port` (default: 5000)                                                  |
+
+### Examples
+
+```bash
+# Train with custom hyperparameters
+python -m timeseries_forecasting train --model tft --hidden-size 64 --learning-rate 0.001
+
+# Evaluate with conformal calibration
+python -m timeseries_forecasting evaluate --run-id <ID> --calibrate-intervals --target-coverage 0.90
+
+# Show dataset statistics
+python -m timeseries_forecasting info --data dashboard/data/combined_all_nodes.csv
+```
+
+---
+
+## 4. Inference API
+
+Start the server, then connect clients or the dashboard.
 
 ```
 ┌─────────────────────┐         HTTP         ┌─────────────────────┐
@@ -68,48 +91,7 @@ The recommended architecture for production is a **server-client** setup:
 └─────────────────────┘                      └─────────────────────┘
 ```
 
-### 3.1 Start the API Server
-
-**Terminal 1:**
-
-```bash
-# Start the inference server with your trained model
-python -m timeseries_forecasting.api.inference_server --run-id <MLFLOW_RUN_ID>
-
-# Example with a specific run:
-python -m timeseries_forecasting.api.inference_server --run-id 7bcda47c87384298ba81866bd77a1e8e
-```
-
-The server will:
-
-- Load the TFT model once at startup (expensive operation done only once)
-- Serve predictions via REST API on `http://localhost:8000`
-- Provide interactive API docs at `http://localhost:8000/docs`
-
-### 3.2 Connect a Client
-
-**Terminal 2 (Example Python client):**
-
-```bash
-python -m timeseries_forecasting.api.example_client
-```
-
-**Or use curl/browser:**
-
-```bash
-# Health check
-curl http://localhost:8000/health
-
-# Model info
-curl http://localhost:8000/model/info
-
-# Simulate a forecast (for demo/testing)
-curl -X POST "http://localhost:8000/dashboard/simulate?series_id=node1_with_weather"
-```
-
-**Or connect your dashboard** via HTTP requests to the API endpoints.
-
-### 3.3 API Endpoints
+### Endpoints
 
 | Endpoint              | Method | Description                             |
 | --------------------- | ------ | --------------------------------------- |
@@ -121,105 +103,111 @@ curl -X POST "http://localhost:8000/dashboard/simulate?series_id=node1_with_weat
 | `/dashboard/forecast` | POST   | Plotly-ready forecast data              |
 | `/dashboard/simulate` | POST   | Demo forecast using test data           |
 
-### 3.4 Response Format
+### Response Format
 
 The `/dashboard/forecast` and `/dashboard/simulate` endpoints return:
 
 ```json
 {
   "chart_data": {
-    "timestamps": ["2021-10-01T01:00:00", ...],
-    "predictions": [85.2, 87.1, ...],
-    "q10": [72.1, ...],
-    "q90": [101.3, ...],
-    "actuals": [84.5, null, ...]
+    "timestamps": ["2024-10-01T01:00:00", "..."],
+    "predictions": [85.2, 87.1],
+    "q10": [72.1],
+    "q90": [101.3],
+    "actuals": [84.5, null]
   },
   "summary": {
-    "metrics": {"mae": 8.5, "rmse": 10.2, "mape": 9.5},
+    "metrics": { "mae": 7.39, "rmse": 9.62, "mape": 8.55 },
     "n_predictions": 72
   },
-  "anomalies": {"count": 2, "items": [...]}
+  "anomalies": { "count": 2, "items": ["..."] }
 }
 ```
 
----
-
-## 4. Standalone Demo (Console Output)
-
-For debugging or testing without running a server:
+### Quick Test
 
 ```bash
-# Basic demo (prints formatted output to console)
-python -m timeseries_forecasting.api.run_demo --run-id 7bcda47c87384298ba81866bd77a1e8e
-
-# With options
-python -m timeseries_forecasting.api.run_demo \
-    --run-id <RUN_ID> \
-    --series node2_with_weather \
-    --n-steps 10 \
-    --interval 1.0
-
-# JSON-only mode (for piping to other processes)
-python -m timeseries_forecasting.api.run_demo --run-id <RUN_ID> --json-only
-```
-
-This saves JSON files to `dashboard/data/` for dashboard integration.
-
----
-
-## 5. Project Structure
-
-```
-.
-├── src/
-│   └── timeseries_forecasting/
-│       ├── api/                    # Inference API
-│       │   ├── inference_server.py # FastAPI server
-│       │   ├── example_client.py   # Example client
-│       │   └── run_demo.py         # Standalone demo
-│       ├── models/
-│       │   ├── tft_model.py        # TFT implementation
-│       │   └── base_model.py       # Base forecaster class
-│       ├── config.py               # Configuration
-│       └── main.py                 # Training entry point
-├── dashboard/
-│   ├── app.py                      # Dash application
-│   ├── data/                       # Data files
-│   │   ├── combined_all_nodes.csv  # Processed data
-│   │   └── latest_forecast.json    # Latest forecast output
-│   └── pages/                      # Dashboard pages
-├── mlruns/                         # MLflow tracking
-├── CHANGELOG.md                    # Methodology decisions
-├── PRESENTATION_KIT.md             # Technical documentation
-└── requirements.txt
+curl http://localhost:8000/health
+curl http://localhost:8000/model/info
+curl -X POST "http://localhost:8000/dashboard/simulate?series_id=node1_with_weather"
 ```
 
 ---
 
-## 6. Model Details
+## 5. Dashboard
 
-### Architecture
+Start with `python dashboard/app.py` (accessible at http://localhost:8050).
 
-- **Model**: Temporal Fusion Transformer (TFT)
+### Pages
+
+| Page                 | Description                       |
+| -------------------- | --------------------------------- |
+| **Home**             | Project overview and status       |
+| **Data Analysis**    | Exploratory data visualization    |
+| **Model Comparison** | Side-by-side model metrics        |
+| **Prediction**       | Interactive forecasting interface |
+
+### Prediction Page Features
+
+- **Demo Mode**: Uses historical test data, no API server needed
+- **Live API Mode**: Real TFT predictions via inference API (requires `serve` running)
+- **SLP Comparison**: Overlay Standard Load Profiles with configurable modes (Month, DayType, Weather)
+- **Anomaly Alerts**: Popup when SLP drops below the TFT prediction interval (q10)
+- **Window Navigation**: Step through test data windows (Previous/Next buttons)
+
+---
+
+## 6. Project Structure
+
+```
+dsai-grp1/
+├── src/timeseries_forecasting/       # Main Python package
+│   ├── cli/                          # CLI commands (enrich, preprocess, train, etc.)
+│   ├── models/                       # TFT, ARIMA, ETS, Random Forest
+│   ├── evaluation/                   # Metrics, rolling evaluation, conformal prediction
+│   ├── api/                          # FastAPI inference server + demo scripts
+│   │   ├── inference_server.py       # REST API server
+│   │   ├── example_client.py         # Example API client
+│   │   └── run_demo.py               # Standalone console demo
+│   ├── config.py                     # Central configuration
+│   └── main.py                       # Legacy training entry point
+├── dashboard/                        # Plotly Dash web application
+│   ├── app.py                        # Dashboard entry point
+│   ├── api_client.py                 # API client for inference server
+│   ├── data/                         # Processed datasets (CSV, JSON)
+│   │   └── combined_all_nodes.csv    # Combined dataset for training
+│   └── pages/                        # Dashboard pages
+│       ├── home.py                   # Landing page
+│       ├── data_analysis.py          # EDA visualizations
+│       ├── model_comparison.py       # Model comparison
+│       └── prediction.py             # Forecasting interface
+├── docs/                             # Technical documentation
+├── mlruns/                           # MLflow experiment tracking
+└── requirements.txt                  # Dependencies
+```
+
+---
+
+## 7. Key Results
+
+| Metric                    | Value          | Context                                    |
+| ------------------------- | -------------- | ------------------------------------------ |
+| **Test MAPE**             | **8.55%**      | Rolling evaluation, 43,632 predictions     |
+| **Test MAE**              | **7.39 kWh**   | Across all 3 stations                      |
+| **Coverage (90% target)** | **99.1%**      | After conformal calibration                |
+| **vs SARIMA**             | **67% better** | Fair baseline comparison (8.55% vs 25.87%) |
+
+### Model
+
+- **Architecture**: Temporal Fusion Transformer (TFT)
 - **Encoder**: 336 hours (14 days of history)
 - **Decoder**: 72 hours (3-day forecast horizon)
 - **Quantiles**: 10%, 25%, 50%, 75%, 90% for uncertainty
-
-### Features
-
-- **Static**: series_id, group_id
-- **Known Future**: hour, day_of_week, weather forecasts
-- **Target**: kWh (energy consumption)
-
-### Data
-
-- 3 transformation stations in Hassfurt, Germany
-- Hourly data from 2019-2025
-- Weather data from OpenMeteo
+- **Data**: 3 transformer stations, hourly data 2019-2025, weather from OpenMeteo
 
 ---
 
-## 7. Authors
+## 8. Authors
 
 - Julian Pielmaier
 - Paul Schauer
@@ -228,62 +216,11 @@ This saves JSON files to `dashboard/data/` for dashboard integration.
 
 ---
 
-## 8. Docker (Containerized Deployment)
+## 9. Documentation
 
-### 8.1 Quick Start with Docker
-
-```bash
-# Build all images
-docker-compose build
-
-# Run training (generates model in mlruns/)
-docker-compose --profile training up training
-
-# Get the run ID from the output, then set it:
-export TFT_RUN_ID=<your_run_id>
-
-# Start inference API + dashboard
-docker-compose up api dashboard
-```
-
-### 8.2 Access Points
-
-| Service | URL | Description |
-|---------|-----|-------------|
-| API | http://localhost:8000 | Inference REST API |
-| API Docs | http://localhost:8000/docs | Interactive Swagger UI |
-| Dashboard | http://localhost:8050 | Dash web interface |
-| MLflow | http://localhost:5000 | Experiment tracking (with `--profile full`) |
-
-### 8.3 Environment Variables
-
-Copy `.env.example` to `.env` and set:
-
-```bash
-cp .env.example .env
-# Edit .env and set TFT_RUN_ID to your MLflow run ID
-```
-
-### 8.4 Individual Services
-
-```bash
-# Training only
-docker-compose --profile training up training
-
-# API only
-docker-compose up api
-
-# Dashboard only
-docker-compose up dashboard
-
-# Full stack with MLflow UI
-docker-compose --profile full up
-```
-
----
-
-## 9. Additional Resources
-
-- **CHANGELOG.md**: Detailed methodology decisions and changes
-- **PRESENTATION_KIT.md**: Technical documentation for presentations
-- **MLflow UI**: `mlflow ui` for experiment tracking
+| File                                                         | Description                                                     |
+| ------------------------------------------------------------ | --------------------------------------------------------------- |
+| [docs/PROJECT_REPORT.md](docs/PROJECT_REPORT.md)             | Comprehensive academic report (data, methodology, results, Q&A) |
+| [docs/CHANGELOG.md](docs/CHANGELOG.md)                       | Technical decisions, experiments, and bug fixes                 |
+| [docs/EVALUATION.md](docs/EVALUATION.md)                     | Detailed evaluation report for best model run                   |
+| [docs/PRODUCTION_INFERENCE.md](docs/PRODUCTION_INFERENCE.md) | API reference, dashboard guide, deployment                      |
