@@ -36,7 +36,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent.parent
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
 from timeseries_forecasting.models.tft_model import TFTForecaster
-from timeseries_forecasting.config import TIME_IDX_EPOCH
+from timeseries_forecasting.config import TIME_IDX_EPOCH, TEST_SIZE_RATIO
 
 # Global model instance (loaded on startup)
 _model: Optional[TFTForecaster] = None
@@ -793,6 +793,17 @@ async def simulate_forecast_step(
         pred_len = _model_info["prediction_length"]
         min_length = encoder_len + pred_len
 
+        # Apply train/test split - only iterate through test set
+        # Keep encoder_length rows of training data for context
+        total_rows = len(df)
+        test_size = int(total_rows * TEST_SIZE_RATIO)
+        train_size = total_rows - test_size
+        # Test forecast starts at train_size; encoder context starts earlier
+        test_data_start = max(0, train_size - encoder_len)
+        df = df.iloc[test_data_start:].reset_index(drop=True)
+        # Track where test period begins within the sliced dataframe
+        test_offset = train_size - test_data_start  # index in df where test starts
+
         # Find continuous segments (no time gaps)
         # Detect gaps > 1 hour and assign segment IDs
         df["time_diff"] = df["ds"].diff()
@@ -810,7 +821,7 @@ async def simulate_forecast_step(
             )
 
         # Build list of valid window positions across all valid segments
-        # Each position is (segment_id, offset_within_segment)
+        # Only include windows where the prediction portion falls in the test set
         valid_windows = []
         for seg_id in valid_segments:
             seg_df = df[df["segment"] == seg_id]
@@ -821,7 +832,10 @@ async def simulate_forecast_step(
                 offset = i * step_hours
                 # Store the global index in df for this window start
                 window_start_idx = seg_df.index[offset]
-                valid_windows.append(window_start_idx)
+                # Ensure prediction portion (after encoder) falls in test set
+                forecast_start_pos = df.index.get_loc(window_start_idx) + encoder_len
+                if forecast_start_pos >= test_offset:
+                    valid_windows.append(window_start_idx)
 
         total_windows = len(valid_windows)
         if total_windows == 0:
