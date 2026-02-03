@@ -1,18 +1,12 @@
 """
-Real-time Inference Simulation
+Real-time Inference Simulation.
 
 Simulates production deployment by looping through test data hour-by-hour,
 making predictions and comparing against actuals.
 
-This demonstrates:
-1. Rolling window predictions (new data arrives each hour)
-2. Forecast accuracy over time
-3. Uncertainty monitoring (interval widths)
-4. Anomaly detection via prediction intervals
-
 Usage:
     # Start the API server first:
-    python -m timeseries_forecasting.api.inference_server --run-id <RUN_ID>
+    python -m timeseries_forecasting serve --run-id <RUN_ID>
 
     # Then run simulation:
     python -m timeseries_forecasting.api.simulate_realtime

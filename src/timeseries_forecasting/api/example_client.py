@@ -1,15 +1,11 @@
 """
 Example client for TFT Inference API.
 
-Demonstrates how to:
-1. Load test data
-2. Send prediction requests
-3. Process responses with uncertainty bounds
-4. Monitor model via health/info endpoints
+Demonstrates sending prediction requests and processing responses with uncertainty bounds.
 
 Usage:
     # First start the server:
-    python -m timeseries_forecasting.api.inference_server --run-id <YOUR_RUN_ID>
+    python -m timeseries_forecasting serve --run-id <YOUR_RUN_ID>
 
     # Then run this client:
     python -m timeseries_forecasting.api.example_client

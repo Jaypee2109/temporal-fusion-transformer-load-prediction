@@ -18,6 +18,18 @@ Commands:
 import argparse
 import subprocess
 import sys
+from pathlib import Path
+
+
+# Project root (contains mlflow.db and mlruns/)
+_PROJECT_ROOT = Path(__file__).resolve().parents[3]
+_MLFLOW_DB = _PROJECT_ROOT / "mlflow.db"
+
+
+def _setup_mlflow_tracking():
+    """Configure MLflow to use the project-local SQLite backend."""
+    import mlflow
+    mlflow.set_tracking_uri(f"sqlite:///{_MLFLOW_DB}")
 
 
 def main():
@@ -92,6 +104,10 @@ Examples:
         parser.print_help()
         sys.exit(0)
 
+    # Set up MLflow tracking for commands that need it
+    if args.command in ("train", "evaluate", "serve", "info"):
+        _setup_mlflow_tracking()
+
     # Dispatch to appropriate handler
     if args.command == "enrich":
         enrich.run(args)
@@ -114,9 +130,9 @@ Examples:
 
 def run_mlflow(args):
     """Start MLflow UI."""
-    cmd = ["mlflow", "ui", "--host", args.host, "--port", str(args.port)]
-    if args.backend_store_uri:
-        cmd.extend(["--backend-store-uri", args.backend_store_uri])
+    backend_uri = args.backend_store_uri or f"sqlite:///{_MLFLOW_DB}"
+    cmd = ["mlflow", "ui", "--host", args.host, "--port", str(args.port),
+           "--backend-store-uri", backend_uri]
 
     print(f"Starting MLflow UI at http://{args.host}:{args.port}")
     print("Press Ctrl+C to stop")

@@ -2,10 +2,8 @@
 Configuration for timeseries forecasting pipeline.
 
 All hyperparameters can be overridden via environment variables.
-This allows easy experimentation without code changes:
-
-    TFT_HIDDEN_SIZE=64 python -m timeseries_forecasting train --model tft
-    TFT_LEARNING_RATE=0.001 TFT_MAX_EPOCHS=100 docker-compose --profile training up training
+Example:
+    TFT_HIDDEN_SIZE=64 TFT_LEARNING_RATE=0.001 python -m timeseries_forecasting train --model tft
 
 Environment variable names match the config variable names (e.g., TFT_HIDDEN_SIZE).
 """

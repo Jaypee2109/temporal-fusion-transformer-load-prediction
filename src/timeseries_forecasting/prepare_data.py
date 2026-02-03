@@ -1,32 +1,12 @@
 #!/usr/bin/env python3
 """
-Data Preparation CLI for Energy Load Forecasting.
+Data Preparation for Energy Load Forecasting.
 
-This script prepares raw energy consumption data for model training by:
-- Validating input schema
-- Handling missing values and outliers
-- Reindexing to complete hourly timeline
-- Computing temporal features (Fourier encoding)
-- Optionally recomputing lag/rolling features
-- Filtering short data segments
-- Combining multiple series into a single dataset
+Prepares raw energy consumption data for model training: validates schema,
+handles missing values/outliers, computes temporal features, and combines series.
 
 Usage:
-    # Prepare a single file
-    python -m timeseries_forecasting.prepare_data input.csv -o prepared.csv
-
-    # Prepare multiple files (combined into one dataset)
-    python -m timeseries_forecasting.prepare_data node1.csv node2.csv -o combined.csv
-
-    # With custom settings
-    python -m timeseries_forecasting.prepare_data input.csv -o prepared.csv \
-        --outlier-threshold 500 \
-        --min-segment-hours 168 \
-        --fill-weather interpolate
-
-Docker:
-    docker-compose run --rm training python -m timeseries_forecasting.prepare_data \
-        /app/data/raw/my_data.csv -o /app/dashboard/data/prepared.csv
+    python -m timeseries_forecasting preprocess --input data.csv --output prepared.csv
 """
 
 import argparse

@@ -28,8 +28,9 @@ data/processed/*
 !data/raw/.gitkeep
 !data/processed/.gitkeep
 
-# Ignore forecast charts
-mlruns/
+# Ignore MLflow trash and archived runs
+mlruns/.trash/
+mlruns_archive/
 
 # --- Training artifacts ---
 lightning_logs/

@@ -1,20 +1,10 @@
 """
-TFT Inference API Server
+TFT Inference API Server.
 
-A FastAPI-based REST API for serving TFT model predictions with uncertainty quantification.
+FastAPI REST API for serving TFT model predictions with uncertainty quantification.
 
 Usage:
-    # Start server
-    python -m timeseries_forecasting.api.inference_server --run-id <MLFLOW_RUN_ID>
-
-    # Or with uvicorn directly
-    uvicorn timeseries_forecasting.api.inference_server:app --host 0.0.0.0 --port 8000
-
-Endpoints:
-    POST /predict          - Get predictions with quantiles for input data
-    GET  /health           - Health check
-    GET  /model/info       - Model configuration and metadata
-    GET  /model/features   - Required input features
+    python -m timeseries_forecasting serve --run-id <MLFLOW_RUN_ID>
 """
 
 import os

@@ -801,7 +801,7 @@ def main():
     MLRUNS_DIR = REPO_ROOT / "mlruns"
     MLRUNS_DIR.mkdir(exist_ok=True)
 
-    mlflow.set_tracking_uri(MLRUNS_DIR.as_uri())
+    mlflow.set_tracking_uri(f"sqlite:///{REPO_ROOT / 'mlflow.db'}")
 
     # Set the experiment name once
     mlflow.set_experiment("Load_Forecasting")
