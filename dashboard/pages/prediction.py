@@ -695,7 +695,8 @@ def build_timeline_card(station_id: int, custom_days: list = None):
 
     days_to_show = custom_days if custom_days else DAYS
     blocks = [
-        day_info_block(ref_df, df_station, pd.Timestamp(d), station_id) for d in days_to_show
+        day_info_block(ref_df, df_station, pd.Timestamp(d), station_id)
+        for d in days_to_show
     ]
 
     cols = [
@@ -1321,7 +1322,11 @@ def update_chart(
                     exceed_hours = []
 
             fig = make_api_fig(
-                result, station_id, slp_df=slp_72h, slp_label=slp_label, exceed_hours=exceed_hours
+                result,
+                station_id,
+                slp_df=slp_72h,
+                slp_label=slp_label,
+                exceed_hours=exceed_hours,
             )
 
             # Get metrics if available
@@ -1350,7 +1355,11 @@ def update_chart(
             # Check for alert condition (SLP below q10)
             if exceed_hours and len(exceed_hours) > 0:
                 preview = exceed_hours[:8]
-                more = "" if len(exceed_hours) <= 8 else f" (+{len(exceed_hours) - 8} more)"
+                more = (
+                    ""
+                    if len(exceed_hours) <= 8
+                    else f" (+{len(exceed_hours) - 8} more)"
+                )
                 alert_body = html.Div(
                     [
                         html.P(
@@ -1363,11 +1372,17 @@ def update_chart(
                             [
                                 html.Ul(
                                     [
-                                        html.Li(pd.Timestamp(t).strftime("%Y-%m-%d %H:%M"))
+                                        html.Li(
+                                            pd.Timestamp(t).strftime("%Y-%m-%d %H:%M")
+                                        )
                                         for t in preview
                                     ]
                                 ),
-                                html.Div(more, style={"color": "#bdbdbd"}) if more else None,
+                                (
+                                    html.Div(more, style={"color": "#bdbdbd"})
+                                    if more
+                                    else None
+                                ),
                             ]
                         ),
                     ]
