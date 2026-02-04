@@ -6,6 +6,8 @@ A **Temporal Fusion Transformer (TFT)** based forecasting system for 72-hour ele
 
 ## 1. Setup
 
+**Requirements:** Python 3.11+
+
 ### 1.1 Clone Repository
 
 ```bash
@@ -33,6 +35,14 @@ source .venv/bin/activate
 ```bash
 pip install -e .
 ```
+
+**Optional: GPU support** (for faster training):
+
+```bash
+pip install torch --index-url https://download.pytorch.org/whl/cu121
+```
+
+Adjust `cu121` to match your CUDA version (`cu118`, `cu124`, etc.). Check with `nvidia-smi`.
 
 ---
 
