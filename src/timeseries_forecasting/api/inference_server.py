@@ -995,10 +995,14 @@ def main():
 
     args = parser.parse_args()
 
-    # Set environment variable for run_id so the worker process can access it
+    # Resolve project root so relative artifact paths in mlflow.db work
+    project_root = Path(__file__).resolve().parent.parent.parent.parent
+    os.chdir(project_root)
+
+    # Set environment variables for the worker process
     os.environ["TFT_RUN_ID"] = args.run_id
-    if args.tracking_uri:
-        os.environ["TFT_TRACKING_URI"] = args.tracking_uri
+    tracking_uri = args.tracking_uri or f"sqlite:///{project_root / 'mlflow.db'}"
+    os.environ["TFT_TRACKING_URI"] = tracking_uri
 
     # Start server - model will be loaded in startup event
     uvicorn.run(

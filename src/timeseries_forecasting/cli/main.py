@@ -28,7 +28,9 @@ _MLFLOW_DB = _PROJECT_ROOT / "mlflow.db"
 
 def _setup_mlflow_tracking():
     """Configure MLflow to use the project-local SQLite backend."""
+    import os
     import mlflow
+    os.chdir(_PROJECT_ROOT)
     mlflow.set_tracking_uri(f"sqlite:///{_MLFLOW_DB}")
 
 

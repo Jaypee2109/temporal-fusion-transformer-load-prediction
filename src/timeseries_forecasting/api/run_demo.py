@@ -58,8 +58,12 @@ def print_section(title: str):
 
 def load_model(run_id: str) -> TFTForecaster:
     """Load model from MLflow."""
+    import mlflow
+    tracking_uri = f"sqlite:///{PROJECT_ROOT / 'mlflow.db'}"
+    mlflow.set_tracking_uri(tracking_uri)
+    os.chdir(PROJECT_ROOT)
     print(f"Loading model from MLflow run: {run_id}")
-    model = TFTForecaster.load_from_mlflow(run_id)
+    model = TFTForecaster.load_from_mlflow(run_id, tracking_uri)
     print(f"  ✓ Model loaded successfully")
     print(f"  ✓ Encoder length: {model.max_encoder_length} hours")
     print(f"  ✓ Prediction length: {model.max_prediction_length} hours")
@@ -529,7 +533,11 @@ Examples:
 
 def _load_model_quiet(run_id: str) -> TFTForecaster:
     """Load model without console output."""
-    return TFTForecaster.load_from_mlflow(run_id)
+    import mlflow
+    tracking_uri = f"sqlite:///{PROJECT_ROOT / 'mlflow.db'}"
+    mlflow.set_tracking_uri(tracking_uri)
+    os.chdir(PROJECT_ROOT)
+    return TFTForecaster.load_from_mlflow(run_id, tracking_uri)
 
 
 def _load_data_quiet(series_id: str) -> pd.DataFrame:

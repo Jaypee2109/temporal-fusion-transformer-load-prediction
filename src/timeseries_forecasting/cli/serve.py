@@ -65,16 +65,22 @@ API documentation available at http://<host>:<port>/docs
 
 def run(args):
     """Execute the serve command."""
+    from pathlib import Path
+
     try:
         import uvicorn
     except ImportError:
         print("Error: uvicorn not installed. Install it with: pip install uvicorn")
         sys.exit(1)
 
+    # Resolve project root so relative artifact paths in mlflow.db work
+    project_root = Path(__file__).resolve().parents[3]
+    os.chdir(project_root)
+
     # Set environment variables for the server
     os.environ["TFT_RUN_ID"] = args.run_id
-    if args.tracking_uri:
-        os.environ["TFT_TRACKING_URI"] = args.tracking_uri
+    tracking_uri = args.tracking_uri or f"sqlite:///{project_root / 'mlflow.db'}"
+    os.environ["TFT_TRACKING_URI"] = tracking_uri
 
     print(f"Starting TFT Inference API Server")
     print(f"  Model Run ID: {args.run_id}")
