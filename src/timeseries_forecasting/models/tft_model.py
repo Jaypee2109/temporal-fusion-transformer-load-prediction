@@ -848,8 +848,13 @@ class TFTForecaster(BaseForecaster):
             )
 
         checkpoint_path = checkpoint_files[0]
+
+        # Determine device - use GPU if available, otherwise CPU
+        map_location = "cuda" if torch.cuda.is_available() else "cpu"
+
         forecaster.model = TemporalFusionTransformer.load_from_checkpoint(
-            str(checkpoint_path)
+            str(checkpoint_path),
+            map_location=map_location,
         )
         forecaster.model.eval()
 
