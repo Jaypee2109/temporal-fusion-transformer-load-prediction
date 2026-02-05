@@ -66,28 +66,37 @@ After training, note the **MLflow run ID** from console output (e.g., `7bcda47c8
 
 All commands are available via `python -m timeseries_forecasting <command>`.
 
-| Command      | Description                                      | Key Flags                                                                 |
-| ------------ | ------------------------------------------------ | ------------------------------------------------------------------------- |
-| `enrich`     | Add weather data and features to raw energy data | `--input`, `--output`                                                     |
-| `preprocess` | Validate, clean, and prepare raw data            | `--input`, `--output`, `--min-segment-hours`                              |
-| `train`      | Train a forecasting model                        | `--model {tft,arima,ets,rf,all}`, `--hidden-size`, `--learning-rate`      |
-| `evaluate`   | Re-evaluate a trained model                      | `--run-id`, `--calibrate-intervals`, `--target-coverage`, `--deduplicate` |
-| `serve`      | Start the FastAPI inference server               | `--run-id`, `--port`, `--host`                                            |
-| `dashboard`  | Start the Dash web dashboard                     | `--port` (default: 8050), `--host`, `--debug`                             |
-| `info`       | Show data or model information                   | `--data <path>` or `--run-id <id>`                                        |
-| `mlflow`     | Start MLflow UI                                  | `--port` (default: 5000)                                                  |
+| Command      | Description                                      | Key Flags                                                                        |
+| ------------ | ------------------------------------------------ | -------------------------------------------------------------------------------- |
+| `enrich`     | Add weather data and features to raw energy data | `--energy`, `--weather`, `-o/--output`                                           |
+| `preprocess` | Validate, clean, and prepare raw data            | `<inputs>`, `-o/--output`, `--min-segment-hours`                                 |
+| `train`      | Train a forecasting model                        | `--model {tft,arima,ets,rf,all}`, `--series`, `--comprehensive-eval`             |
+| `evaluate`   | Evaluate a trained model (TFT or baseline)       | `--run-id`, `--format {summary,json,csv,report}`, `--calibrate-intervals`        |
+| `serve`      | Start the FastAPI inference server               | `--run-id`, `--port`, `--host`                                                   |
+| `dashboard`  | Start the Dash web dashboard                     | `--port` (default: 8050), `--host`, `--debug`                                    |
+| `info`       | Show data or model information                   | `--data <path>` or `--run-id <id>`, `-v/--verbose`                               |
+| `mlflow`     | Start MLflow UI                                  | `--port` (default: 5000), `--host`                                               |
 
 ### Examples
 
 ```bash
-# Train with custom hyperparameters
+# Train TFT with custom hyperparameters
 python -m timeseries_forecasting train --model tft --hidden-size 64 --learning-rate 0.001
 
-# Evaluate with conformal calibration
+# Train baseline models with evaluation artifacts saved
+python -m timeseries_forecasting train --model rf --series node1_with_weather --comprehensive-eval
+
+# Evaluate any model (TFT or baseline) - auto-detects model type
+python -m timeseries_forecasting evaluate --run-id <ID> --format report
+
+# Evaluate with conformal calibration (TFT only)
 python -m timeseries_forecasting evaluate --run-id <ID> --calibrate-intervals --target-coverage 0.90
 
 # Show dataset statistics
 python -m timeseries_forecasting info --data dashboard/data/combined_all_nodes.csv
+
+# Show model info from MLflow
+python -m timeseries_forecasting info --run-id <ID> --verbose
 ```
 
 ---
