@@ -1,1 +1,0 @@
-['mae', 'rmse', 'mape', 'smape', 'mase', 'bias', 'error_percentiles', 'max_error', 'peak_load_mae', 'worst_day_mae', 'ramp_error', 'error_autocorr']

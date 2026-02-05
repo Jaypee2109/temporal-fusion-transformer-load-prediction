@@ -129,6 +129,9 @@ def run(args):
         deduplicate_for_overall=args.deduplicate,
     )
 
+    # Use run ID in default output paths for better organization
+    run_id_short = args.run_id[:8]  # Short version for filenames
+
     # Output based on format
     if args.format == "json":
         output = json.dumps(result, indent=2, default=str)
@@ -140,11 +143,16 @@ def run(args):
             print(output)
 
     elif args.format == "csv":
-        output_path = args.output or "evaluation_report.csv"
+        output_path = args.output or f"evaluation_{run_id_short}.csv"
         export_csv(result, output_path)
 
     elif args.format == "report":
-        output_dir = Path(args.output) if args.output else Path("evaluation_report")
+        # Use reports/evaluations/{run_id}/ structure for comprehensive reports
+        if args.output:
+            output_dir = Path(args.output)
+        else:
+            output_dir = Path("reports") / "evaluations" / run_id_short
+        output_dir.mkdir(parents=True, exist_ok=True)
         export_comprehensive_report(result, predictions, output_dir, args.run_id)
         print(f"\nComprehensive report exported to: {output_dir}/")
 

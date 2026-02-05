@@ -1,1 +1,0 @@
-{'by_day_type': True, 'by_hour_of_day': True, 'by_day_of_week': False, 'hour_buckets': {'night': (0, 6), 'morning': (6, 12), 'afternoon': (12, 18), 'evening': (18, 24)}, 'holiday_dates': None}

@@ -16,7 +16,9 @@ REPO_ROOT = Path(__file__).resolve().parents[2]   # pages/ -> dashboard/ -> ... 
 MLRUNS_DIR = REPO_ROOT / "mlruns"
 MLRUNS_DIR.mkdir(exist_ok=True)
 
-mlflow.set_tracking_uri(MLRUNS_DIR.as_uri())
+# Use SQLite database for tracking (matches CLI training)
+MLFLOW_DB = REPO_ROOT / "mlflow.db"
+mlflow.set_tracking_uri(f"sqlite:///{MLFLOW_DB}")
 
 dash.register_page(__name__, path="/model_comparison", name="Model Comparison")
 
@@ -26,9 +28,9 @@ EXPERIMENT_NAME = "Load_Forecasting"
 PRED_ARTIFACT_CSV = "predictions/predictions.csv"
 PRED_PARQUET = "predictions/predictions.parquet"
 
-# Time window to display
-PLOT_START = pd.Timestamp("2021-10-22 01:00:00")
-PLOT_END = pd.Timestamp("2021-10-25 00:00:00")
+# Time window to display (use start of test set to show SARIMA before convergence)
+PLOT_START = pd.Timestamp("2021-04-13 04:00:00")
+PLOT_END = pd.Timestamp("2021-04-16 04:00:00")
 
 
 # =========================
@@ -48,13 +50,17 @@ def build_color_map(models):
 # =========================
 def _artifact_dir_from_uri(artifact_uri: str) -> Path:
     """
-    Convert MLflow file artifact URIs like:
-      file:/abs/path
-      file:///abs/path
-      file:C:\\path (Windows)
-    into a proper local Path.
+    Convert MLflow artifact URIs to a proper local Path.
+    Handles:
+      - Relative paths: ./mlruns/1/abc123/artifacts
+      - file:// URIs: file:/abs/path, file:///abs/path
+      - Windows paths: file:C:\\path
     """
     from urllib.parse import urlparse, unquote
+
+    # Handle relative paths (from SQLite backend with relative artifact_location)
+    if artifact_uri.startswith("./") or artifact_uri.startswith(".."):
+        return REPO_ROOT / artifact_uri
 
     u = urlparse(artifact_uri)
     if u.scheme != "file":
@@ -174,7 +180,8 @@ def _load_predictions_for_run(run) -> pd.DataFrame:
     paths = _list_artifact_paths_recursive(client, run_id, "")
 
     uri = run.info.artifact_uri
-    if not uri.startswith("file:"):
+    # Allow both file:// URIs and relative paths (from SQLite backend)
+    if not (uri.startswith("file:") or uri.startswith("./") or uri.startswith("..")):
         raise ValueError(f"Non-local artifact uri: {uri}")
     artifact_dir = _artifact_dir_from_uri(uri)
 

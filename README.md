@@ -6,7 +6,7 @@ A **Temporal Fusion Transformer (TFT)** based forecasting system for 72-hour ele
 
 ## 1. Setup
 
-**Requirements:** Python 3.11+
+**Requirements:** Python 3.11
 
 ### 1.1 Clone Repository
 
