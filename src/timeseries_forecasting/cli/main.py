@@ -12,7 +12,6 @@ Commands:
     train       Train a forecasting model (TFT, ARIMA, ETS, RF)
     evaluate    Evaluate a trained model
     serve       Start the inference API server
-    dashboard   Start the Dash web dashboard
     info        Show data or model information
     mlflow      Start MLflow UI
 """
@@ -99,22 +98,6 @@ Examples:
         help="MLflow backend store URI (default: ./mlruns)",
     )
 
-    # Dashboard subcommand
-    dashboard_parser = subparsers.add_parser(
-        "dashboard",
-        help="Start the Dash web dashboard",
-        description="Start the Plotly Dash dashboard for interactive forecasting.",
-    )
-    dashboard_parser.add_argument(
-        "--port", type=int, default=8050, help="Port to run dashboard on (default: 8050)"
-    )
-    dashboard_parser.add_argument(
-        "--host", default="127.0.0.1", help="Host to bind dashboard to (default: 127.0.0.1)"
-    )
-    dashboard_parser.add_argument(
-        "--debug", action="store_true", help="Run in debug mode with auto-reload"
-    )
-
     # Parse arguments
     args = parser.parse_args()
 
@@ -142,8 +125,6 @@ Examples:
         info.run(args)
     elif args.command == "mlflow":
         run_mlflow(args)
-    elif args.command == "dashboard":
-        run_dashboard(args)
     else:
         parser.print_help()
         sys.exit(1)
@@ -165,35 +146,6 @@ def run_mlflow(args):
         sys.exit(1)
     except KeyboardInterrupt:
         print("\nMLflow UI stopped")
-
-
-def run_dashboard(args):
-    """Start Dash dashboard."""
-    dashboard_path = _PROJECT_ROOT / "dashboard" / "app.py"
-
-    if not dashboard_path.exists():
-        print(f"Error: Dashboard not found at {dashboard_path}")
-        sys.exit(1)
-
-    print(f"Starting Dashboard at http://{args.host}:{args.port}")
-    print("Press Ctrl+C to stop")
-
-    # Run the dashboard app
-    cmd = [
-        sys.executable, str(dashboard_path),
-        "--host", args.host,
-        "--port", str(args.port),
-    ]
-    if args.debug:
-        cmd.append("--debug")
-
-    try:
-        subprocess.run(cmd, check=True, cwd=str(_PROJECT_ROOT))
-    except KeyboardInterrupt:
-        print("\nDashboard stopped")
-    except subprocess.CalledProcessError as e:
-        print(f"Dashboard exited with error code {e.returncode}")
-        sys.exit(e.returncode)
 
 
 if __name__ == "__main__":

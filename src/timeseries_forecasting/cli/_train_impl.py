@@ -286,8 +286,7 @@ def run_tft_training(
     model_name = tft_model.get_name()
     results = {}
 
-    with mlflow.start_run(run_name=f"{model_name}_Global") as run:
-        print(f"MLflow Run ID: {run.info.run_id}")
+    with mlflow.start_run(run_name=f"{model_name}_Global"):
         mlflow.set_tags({
             "model": model_name,
             "node": "all",
@@ -399,8 +398,7 @@ def run_tft_training(
         for series_id in series_ids:
             print(f"  Evaluating {series_id}...")
 
-            with mlflow.start_run(run_name=f"{model_name}_{series_id}", nested=True) as nested_run:
-                print(f"    Nested Run ID: {nested_run.info.run_id}")
+            with mlflow.start_run(run_name=f"{model_name}_{series_id}", nested=True):
                 node_name = series_id.replace("_with_weather", "")
                 mlflow.set_tags({
                     "model": model_name,
@@ -464,135 +462,7 @@ def run_tft_training(
         for series_id, (metrics, _) in results.items():
             print(f"{series_id}: MAE={metrics.get('MAE', 0):.2f}, RMSE={metrics.get('RMSE', 0):.2f}, MAPE={metrics.get('MAPE', 0):.2f}%")
 
-        # Run comprehensive evaluation if requested
-        if getattr(args, 'comprehensive_eval', False):
-            _run_comprehensive_evaluation(
-                model=tft_model,
-                data=data,
-                series_ids=series_ids,
-                calibrate_intervals=getattr(args, 'calibrate_intervals', False),
-                target_coverage=getattr(args, 'target_coverage', 0.90),
-            )
-
     return results
-
-
-def _run_comprehensive_evaluation(
-    model,
-    data: dict,
-    series_ids: list,
-    calibrate_intervals: bool = False,
-    target_coverage: float = 0.90,
-) -> None:
-    """
-    Run comprehensive evaluation and log artifacts to MLflow.
-
-    Args:
-        model: Trained TFT model
-        data: Data dict from model.prepare_data()
-        series_ids: List of series IDs to evaluate
-        calibrate_intervals: Whether to apply conformal calibration
-        target_coverage: Target coverage for calibration
-    """
-    from timeseries_forecasting.evaluation import (
-        Evaluator,
-        EvaluationConfig,
-        MLflowEvaluationLogger,
-        calibrate_from_validation,
-        apply_calibration,
-    )
-    from timeseries_forecasting.evaluation.adapters import get_adapter
-
-    print("\n" + "=" * 80)
-    print("Running Comprehensive Evaluation...")
-    print("=" * 80)
-
-    config = EvaluationConfig.default_comprehensive()
-    evaluator = Evaluator(config)
-    adapter = get_adapter(model.get_name())
-
-    # Collect predictions for each split and series
-    all_predictions = []
-    val_predictions = []
-    test_predictions = []
-
-    for split in config.splits:
-        if split == "val" and not adapter.supports_val_predictions():
-            continue
-
-        for series_id in series_ids:
-            try:
-                pred_result = adapter.get_predictions(model, data, split, series_id)
-                if len(pred_result) > 0:
-                    all_predictions.append(pred_result)
-                    if split == "val":
-                        val_predictions.append(pred_result)
-                    elif split == "test":
-                        test_predictions.append(pred_result)
-                    print(f"  {split}/{series_id}: {len(pred_result.y_true)} predictions")
-            except Exception as e:
-                print(f"  Warning: Could not get {split} predictions for {series_id}: {e}")
-
-    # Apply conformal calibration if requested
-    calibration_result = None
-    if calibrate_intervals and val_predictions:
-        print(f"\nApplying conformal calibration (target coverage: {target_coverage:.0%})...")
-        calibration_result = calibrate_from_validation(
-            val_predictions, target_coverage=target_coverage
-        )
-        print(f"  Calibration samples: {calibration_result.n_calibration_samples}")
-        for interval, cov in calibration_result.val_coverage_before.items():
-            cov_after = calibration_result.val_coverage_after.get(interval, cov)
-            correction = calibration_result.corrections_by_interval.get(interval, 0)
-            print(f"  {interval} interval: {cov:.1%} -> {cov_after:.1%} (correction: {correction:.2f} kWh)")
-
-        # Apply calibration to test predictions
-        test_predictions = apply_calibration(test_predictions, calibration_result)
-        print("  Calibration applied to test set predictions")
-
-    # Add predictions to evaluator
-    for pred in all_predictions:
-        if pred.split == "test" and calibrate_intervals:
-            continue  # Will add calibrated ones below
-        evaluator.add_predictions(pred.split, pred)
-
-    # Add calibrated test predictions
-    if calibrate_intervals:
-        for pred in test_predictions:
-            evaluator.add_predictions("test", pred)
-
-    # Run evaluation
-    print("\nComputing metrics...")
-    eval_result = evaluator.evaluate(
-        model_name=model.get_name(),
-        model_params=model.get_params(),
-    )
-
-    # Log to MLflow
-    print("Logging artifacts to MLflow...")
-    logger = MLflowEvaluationLogger()
-    logger.log(eval_result)
-    logger.log_artifact(eval_result, "evaluation_result.json")
-    logger.log_metrics_csv(eval_result, "metrics.csv")
-
-    # Log raw predictions and error analysis
-    predictions_to_log = [p for p in all_predictions if p.split != "test"]
-    predictions_to_log.extend(test_predictions)
-    if predictions_to_log:
-        logger.log_predictions(predictions_to_log, "predictions/predictions.parquet")
-        logger.log_error_analysis(predictions_to_log, "analysis/error_analysis.json")
-
-    # Log calibration result if applied
-    if calibration_result:
-        mlflow.log_dict(calibration_result.to_dict(), "conformal_calibration.json")
-        mlflow.log_param("calibrate_intervals", True)
-        mlflow.log_param("target_coverage", target_coverage)
-
-    # Print summary
-    print("\n" + "=" * 60)
-    print("Comprehensive Evaluation Summary")
-    print("=" * 60)
-    print(eval_result.summary())
 
 
 def run_baseline_training(
@@ -656,8 +526,7 @@ def run_baseline_training(
         series_data["test_size"] = len(series_data["test"])
 
     # Start MLflow run
-    with mlflow.start_run(run_name=f"{model_name}_{series_id}") as run:
-        print(f"MLflow Run ID: {run.info.run_id}")
+    with mlflow.start_run(run_name=f"{model_name}_{series_id}"):
         node_name = series_id.replace("_with_weather", "")
         mlflow.set_tags({
             "model": model_name,

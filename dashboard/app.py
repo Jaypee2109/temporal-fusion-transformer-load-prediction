@@ -41,13 +41,4 @@ app.layout = dbc.Container([
 
 
 if __name__ == "__main__":
-    import argparse
-
-    parser = argparse.ArgumentParser(description="Start the Electricity Load Forecast Dashboard")
-    parser.add_argument("--host", default="127.0.0.1", help="Host to bind to (default: 127.0.0.1)")
-    parser.add_argument("--port", type=int, default=8050, help="Port to run on (default: 8050)")
-    parser.add_argument("--debug", action="store_true", help="Run in debug mode with auto-reload")
-
-    args = parser.parse_args()
-
-    app.run(host=args.host, port=args.port, debug=args.debug)
+    app.run(debug=True)
