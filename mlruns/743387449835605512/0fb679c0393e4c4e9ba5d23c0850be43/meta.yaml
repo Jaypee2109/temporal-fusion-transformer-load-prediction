@@ -1,0 +1,14 @@
+artifact_uri: file:///C:/Users/paulq/ai1/dsai-grp1/mlruns/743387449835605512/0fb679c0393e4c4e9ba5d23c0850be43/artifacts
+end_time: 1769532124232
+entry_point_name: ''
+experiment_id: '743387449835605512'
+lifecycle_stage: active
+run_id: 0fb679c0393e4c4e9ba5d23c0850be43
+run_name: RandomForest_node1_with_weather
+source_name: ''
+source_type: 4
+source_version: ''
+start_time: 1769532118016
+status: 3
+tags: []
+user_id: paulq

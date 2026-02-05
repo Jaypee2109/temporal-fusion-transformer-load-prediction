@@ -1,0 +1,14 @@
+artifact_uri: file:///C:/Users/paulq/ai1/dsai-grp1/mlruns/743387449835605512/399ab98000f34d229a0cb3f9cd1ed193/artifacts
+end_time: 1769532117969
+entry_point_name: ''
+experiment_id: '743387449835605512'
+lifecycle_stage: active
+run_id: 399ab98000f34d229a0cb3f9cd1ed193
+run_name: ETS_HoltWinters_node1_with_weather
+source_name: ''
+source_type: 4
+source_version: ''
+start_time: 1769532113878
+status: 3
+tags: []
+user_id: paulq

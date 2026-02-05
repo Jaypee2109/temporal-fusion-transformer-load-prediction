@@ -1,0 +1,897 @@
+{
+  "model_name": "RandomForest",
+  "model_params": {
+    "model_type": "RandomForest",
+    "n_estimators": 200,
+    "random_state": 42,
+    "n_jobs": -1,
+    "lags": "[1, 2, 3, 24, 25, 26]",
+    "rolling_windows": "[8, 24]",
+    "fair_mode": true,
+    "use_temporal_features": true,
+    "use_calendar_features": true,
+    "use_weather_features": true
+  },
+  "evaluation_timestamp": "2026-01-27T17:42:02.659295",
+  "config": {
+    "splits": [
+      "train",
+      "test"
+    ],
+    "point_metrics": [
+      "mae",
+      "rmse",
+      "mape",
+      "bias",
+      "error_percentiles",
+      "peak_load_mae",
+      "worst_day_mae"
+    ],
+    "quantile_metrics": [],
+    "per_series": false,
+    "aggregate_fn": "mean",
+    "horizons": {
+      "horizons": [
+        1,
+        6,
+        12,
+        24,
+        48,
+        72
+      ],
+      "tolerance": 1
+    },
+    "temporal": {
+      "by_day_type": true,
+      "by_hour_of_day": true,
+      "by_day_of_week": false,
+      "hour_buckets": {
+        "night": [
+          0,
+          6
+        ],
+        "morning": [
+          6,
+          12
+        ],
+        "afternoon": [
+          12,
+          18
+        ],
+        "evening": [
+          18,
+          24
+        ]
+      },
+      "holiday_dates": null
+    }
+  },
+  "train_metrics": {
+    "split_name": "train",
+    "overall_metrics": {
+      "MAE": {
+        "value": 1.7479073389218314
+      },
+      "RMSE": {
+        "value": 2.3877544407588607
+      },
+      "MAPE": {
+        "value": 1.9184383044444266,
+        "details": {
+          "n_zero_excluded": 0
+        }
+      },
+      "Bias": {
+        "value": 0.007760387607747912,
+        "details": {
+          "bias_std": 2.3877418297939657,
+          "bias_abs_mean": 1.7479073389218314
+        }
+      },
+      "ErrorP90": {
+        "value": 3.8643519180001977,
+        "details": {
+          "p50": 1.2980313200001419,
+          "p90": 3.8643519180001977,
+          "p95": 4.821904037500115,
+          "p99": 7.426883425250023,
+          "iqr": 1.8424025737499363
+        }
+      },
+      "PeakLoadMAE": {
+        "value": 2.908730560415485,
+        "details": {
+          "peak_rmse": 3.7429927462004953,
+          "peak_mape": 2.057719363744871,
+          "threshold": 124.4004,
+          "n_peak_samples": 1420,
+          "peak_mae_ratio": 1.664121716091477
+        }
+      },
+      "WorstDayMAE": {
+        "value": 8.65968290916667,
+        "details": {
+          "worst_day": "2019-02-18",
+          "worst_day_rmse": 9.989985717437902,
+          "worst_day_mape": 13.458485449848641,
+          "best_day": "2019-10-25",
+          "best_day_mae": 0.7443521899998871,
+          "median_day_mae": 1.6692162639583605,
+          "n_days": 595,
+          "day_mae_std": 0.5608507834344617
+        }
+      }
+    },
+    "sample_count": 14200,
+    "temporal_metrics": [
+      {
+        "category": "weekend",
+        "dimension": "day_type",
+        "metrics": {
+          "MAE": {
+            "value": 1.9074330611607169
+          },
+          "RMSE": {
+            "value": 2.619684575643698
+          },
+          "MAPE": {
+            "value": 1.9604803433468736,
+            "details": {
+              "n_zero_excluded": 0
+            }
+          },
+          "Bias": {
+            "value": -0.04371440190476432,
+            "details": {
+              "bias_std": 2.6193198214291455,
+              "bias_abs_mean": 1.9074330611607169
+            }
+          },
+          "ErrorP90": {
+            "value": 4.285152024000142,
+            "details": {
+              "p50": 1.3737927524998952,
+              "p90": 4.285152024000142,
+              "p95": 5.383456515000203,
+              "p99": 8.344663051449997,
+              "iqr": 2.096146432500081
+            }
+          },
+          "PeakLoadMAE": {
+            "value": 3.4745629037376315,
+            "details": {
+              "peak_rmse": 4.405931005902096,
+              "peak_mape": 2.3232469378316556,
+              "threshold": 133.42870000000002,
+              "n_peak_samples": 404,
+              "peak_mae_ratio": 1.821591003368307
+            }
+          },
+          "WorstDayMAE": {
+            "value": 5.799495995625063,
+            "details": {
+              "worst_day": "2020-01-25",
+              "worst_day_rmse": 6.737698897956669,
+              "worst_day_mape": 4.085592831521971,
+              "best_day": "2019-06-23",
+              "best_day_mae": 0.8631246922916315,
+              "median_day_mae": 1.8451290817708181,
+              "n_days": 168,
+              "day_mae_std": 0.5778816316484909
+            }
+          }
+        },
+        "sample_count": 4032
+      },
+      {
+        "category": "weekday",
+        "dimension": "day_type",
+        "metrics": {
+          "MAE": {
+            "value": 1.684649302723249
+          },
+          "RMSE": {
+            "value": 2.2892883972798117
+          },
+          "MAPE": {
+            "value": 1.9017670317403879,
+            "details": {
+              "n_zero_excluded": 0
+            }
+          },
+          "Bias": {
+            "value": 0.028172105872347572,
+            "details": {
+              "bias_std": 2.289115046993201,
+              "bias_abs_mean": 1.684649302723249
+            }
+          },
+          "ErrorP90": {
+            "value": 3.6745990195001137,
+            "details": {
+              "p50": 1.2731425550001454,
+              "p90": 3.6745990195001137,
+              "p95": 4.548828264250001,
+              "p99": 6.8088292178499765,
+              "iqr": 1.7750223874998738
+            }
+          },
+          "PeakLoadMAE": {
+            "value": 2.6541543890855293,
+            "details": {
+              "peak_rmse": 3.4140945168780763,
+              "peak_mape": 1.9602008682291676,
+              "threshold": 117.45740000000004,
+              "n_peak_samples": 1017,
+              "peak_mae_ratio": 1.575493715395286
+            }
+          },
+          "WorstDayMAE": {
+            "value": 8.65968290916667,
+            "details": {
+              "worst_day": "2019-02-18",
+              "worst_day_rmse": 9.989985717437902,
+              "worst_day_mape": 13.458485449848641,
+              "best_day": "2019-10-25",
+              "best_day_mae": 0.7443521899998871,
+              "median_day_mae": 1.619279322499999,
+              "n_days": 427,
+              "day_mae_std": 0.5415801237140654
+            }
+          }
+        },
+        "sample_count": 10168
+      },
+      {
+        "category": "night",
+        "dimension": "hour_bucket",
+        "metrics": {
+          "MAE": {
+            "value": 0.9873828548620087
+          },
+          "RMSE": {
+            "value": 1.342153818910848
+          },
+          "MAPE": {
+            "value": 1.5249381556239308,
+            "details": {
+              "n_zero_excluded": 0
+            }
+          },
+          "Bias": {
+            "value": -0.007259891172911152,
+            "details": {
+              "bias_std": 1.342134183901569,
+              "bias_abs_mean": 0.9873828548620087
+            }
+          },
+          "ErrorP90": {
+            "value": 2.0871199999998,
+            "details": {
+              "p50": 0.7501593899999293,
+              "p90": 2.0871199999998,
+              "p95": 2.698085779999939,
+              "p99": 4.19465167999995,
+              "iqr": 1.0083724450000844
+            }
+          },
+          "PeakLoadMAE": {
+            "value": 1.7176991187921429,
+            "details": {
+              "peak_rmse": 2.173550270619806,
+              "peak_mape": 1.9467738730350288,
+              "threshold": 80.047,
+              "n_peak_samples": 356,
+              "peak_mae_ratio": 1.7396485166153703
+            }
+          },
+          "WorstDayMAE": {
+            "value": 4.116194466666738,
+            "details": {
+              "worst_day": "2019-02-18",
+              "worst_day_rmse": 5.489698541852981,
+              "worst_day_mape": 11.479618560993167,
+              "best_day": "2020-08-03",
+              "best_day_mae": 0.13954055749998653,
+              "median_day_mae": 0.9018971449999272,
+              "n_days": 595,
+              "day_mae_std": 0.45714047724201023
+            }
+          }
+        },
+        "sample_count": 3551
+      },
+      {
+        "category": "morning",
+        "dimension": "hour_bucket",
+        "metrics": {
+          "MAE": {
+            "value": 1.6470639116891916
+          },
+          "RMSE": {
+            "value": 2.177537449215924
+          },
+          "MAPE": {
+            "value": 2.016939749725068,
+            "details": {
+              "n_zero_excluded": 0
+            }
+          },
+          "Bias": {
+            "value": 0.01143612822635307,
+            "details": {
+              "bias_std": 2.1775074185198506,
+              "bias_abs_mean": 1.6470639116891916
+            }
+          },
+          "ErrorP90": {
+            "value": 3.506271385499842,
+            "details": {
+              "p50": 1.30133443750006,
+              "p90": 3.506271385499842,
+              "p95": 4.357624255499824,
+              "p99": 6.641865940649999,
+              "iqr": 1.7031804724999695
+            }
+          },
+          "PeakLoadMAE": {
+            "value": 2.555532426221931,
+            "details": {
+              "peak_rmse": 3.2382182028397017,
+              "peak_mape": 2.165433894513347,
+              "threshold": 105.9175,
+              "n_peak_samples": 356,
+              "peak_mae_ratio": 1.5515684656104416
+            }
+          },
+          "WorstDayMAE": {
+            "value": 8.772247259999913,
+            "details": {
+              "worst_day": "2019-02-18",
+              "worst_day_rmse": 8.959859943407427,
+              "worst_day_mape": 15.112403932365954,
+              "best_day": "2019-06-23",
+              "best_day_mae": 0.34265307166661313,
+              "median_day_mae": 1.5101052254165395,
+              "n_days": 592,
+              "day_mae_std": 0.7746087403413876
+            }
+          }
+        },
+        "sample_count": 3552
+      },
+      {
+        "category": "afternoon",
+        "dimension": "hour_bucket",
+        "metrics": {
+          "MAE": {
+            "value": 2.1904011324669144
+          },
+          "RMSE": {
+            "value": 2.8796927247348365
+          },
+          "MAPE": {
+            "value": 2.1790620998890144,
+            "details": {
+              "n_zero_excluded": 0
+            }
+          },
+          "Bias": {
+            "value": 0.03644962026472197,
+            "details": {
+              "bias_std": 2.8794620355325584,
+              "bias_abs_mean": 2.1904011324669144
+            }
+          },
+          "ErrorP90": {
+            "value": 4.541891550000017,
+            "details": {
+              "p50": 1.7411354050000227,
+              "p90": 4.541891550000017,
+              "p95": 5.7768066149999555,
+              "p99": 8.41136976999988,
+              "iqr": 2.2492042724997603
+            }
+          },
+          "PeakLoadMAE": {
+            "value": 3.5821561933988733,
+            "details": {
+              "peak_rmse": 4.545648825705678,
+              "peak_mape": 2.513598695897774,
+              "threshold": 126.0,
+              "n_peak_samples": 356,
+              "peak_mae_ratio": 1.6353882128268034
+            }
+          },
+          "WorstDayMAE": {
+            "value": 7.318037246666464,
+            "details": {
+              "worst_day": "2019-12-24",
+              "worst_day_rmse": 7.972801391738956,
+              "worst_day_mape": 4.771022017244064,
+              "best_day": "2019-08-08",
+              "best_day_mae": 0.4058831841668322,
+              "median_day_mae": 2.01141011291669,
+              "n_days": 592,
+              "day_mae_std": 0.9780588158993156
+            }
+          }
+        },
+        "sample_count": 3551
+      },
+      {
+        "category": "evening",
+        "dimension": "hour_bucket",
+        "metrics": {
+          "MAE": {
+            "value": 2.1674005243556103
+          },
+          "RMSE": {
+            "value": 2.823699329253891
+          },
+          "MAPE": {
+            "value": 1.95283390433191,
+            "details": {
+              "n_zero_excluded": 0
+            }
+          },
+          "Bias": {
+            "value": -0.009609800179076648,
+            "details": {
+              "bias_std": 2.8236829768529956,
+              "bias_abs_mean": 2.1674005243556103
+            }
+          },
+          "ErrorP90": {
+            "value": 4.447385797500232,
+            "details": {
+              "p50": 1.748456224999984,
+              "p90": 4.447385797500232,
+              "p95": 5.384498107499944,
+              "p99": 8.208915631249978,
+              "iqr": 2.2376956812503472
+            }
+          },
+          "PeakLoadMAE": {
+            "value": 2.830398692154906,
+            "details": {
+              "peak_rmse": 3.6473994374356384,
+              "peak_mape": 1.8042107363319595,
+              "threshold": 144.57600000000002,
+              "n_peak_samples": 355,
+              "peak_mae_ratio": 1.3058955464617743
+            }
+          },
+          "WorstDayMAE": {
+            "value": 15.707905879166736,
+            "details": {
+              "worst_day": "2019-02-18",
+              "worst_day_rmse": 15.762270002541817,
+              "worst_day_mape": 18.813619143135984,
+              "best_day": "2020-08-12",
+              "best_day_mae": 0.5017654024999368,
+              "median_day_mae": 2.018792884999989,
+              "n_days": 591,
+              "day_mae_std": 1.0494301141123752
+            }
+          }
+        },
+        "sample_count": 3546
+      }
+    ]
+  },
+  "test_metrics": {
+    "split_name": "test",
+    "overall_metrics": {
+      "MAE": {
+        "value": 5.183718206256342
+      },
+      "RMSE": {
+        "value": 6.894857450599526
+      },
+      "MAPE": {
+        "value": 6.158191309724632,
+        "details": {
+          "n_zero_excluded": 0
+        }
+      },
+      "Bias": {
+        "value": 0.5738756436696969,
+        "details": {
+          "bias_std": 6.870933416188115,
+          "bias_abs_mean": 5.183718206256342
+        }
+      },
+      "ErrorP90": {
+        "value": 11.380914448500036,
+        "details": {
+          "p50": 3.9738715550000023,
+          "p90": 11.380914448500036,
+          "p95": 14.275045173999946,
+          "p99": 19.825738189699997,
+          "iqr": 5.605281571250037
+        }
+      },
+      "PeakLoadMAE": {
+        "value": 8.610378271824896,
+        "details": {
+          "peak_rmse": 10.538518141945024,
+          "peak_mape": 7.042229579390245,
+          "threshold": 110.4421,
+          "n_peak_samples": 474,
+          "peak_mae_ratio": 1.6610428903007968
+        }
+      },
+      "WorstDayMAE": {
+        "value": 12.713833998125004,
+        "details": {
+          "worst_day": "2021-10-24",
+          "worst_day_rmse": 14.521383951297441,
+          "worst_day_mape": 14.305721616388533,
+          "best_day": "2021-08-17",
+          "best_day_mae": 2.6889358297916703,
+          "median_day_mae": 5.020046941458329,
+          "n_days": 199,
+          "day_mae_std": 1.5536279241722553
+        }
+      }
+    },
+    "sample_count": 4732,
+    "temporal_metrics": [
+      {
+        "category": "weekend",
+        "dimension": "day_type",
+        "metrics": {
+          "MAE": {
+            "value": 5.760655475747628
+          },
+          "RMSE": {
+            "value": 7.757495094619882
+          },
+          "MAPE": {
+            "value": 6.4933915499935795,
+            "details": {
+              "n_zero_excluded": 0
+            }
+          },
+          "Bias": {
+            "value": 0.9666372612253785,
+            "details": {
+              "bias_std": 7.697034659416718,
+              "bias_abs_mean": 5.760655475747628
+            }
+          },
+          "ErrorP90": {
+            "value": 13.381531410000079,
+            "details": {
+              "p50": 4.225378860000021,
+              "p90": 13.381531410000079,
+              "p95": 16.33185835750004,
+              "p99": 21.526438165,
+              "iqr": 6.064028305000207
+            }
+          },
+          "PeakLoadMAE": {
+            "value": 9.041278299347834,
+            "details": {
+              "peak_rmse": 11.449137105531685,
+              "peak_mape": 6.940578501320411,
+              "threshold": 116.954,
+              "n_peak_samples": 138,
+              "peak_mae_ratio": 1.5694877670451974
+            }
+          },
+          "WorstDayMAE": {
+            "value": 12.713833998125004,
+            "details": {
+              "worst_day": "2021-10-24",
+              "worst_day_rmse": 14.521383951297441,
+              "worst_day_mape": 14.305721616388533,
+              "best_day": "2021-05-22",
+              "best_day_mae": 3.0216020147916556,
+              "median_day_mae": 5.572026218541685,
+              "n_days": 58,
+              "day_mae_std": 1.8872557390701252
+            }
+          }
+        },
+        "sample_count": 1371
+      },
+      {
+        "category": "weekday",
+        "dimension": "day_type",
+        "metrics": {
+          "MAE": {
+            "value": 4.948377237356444
+          },
+          "RMSE": {
+            "value": 6.510234759475804
+          },
+          "MAPE": {
+            "value": 6.021458334595586,
+            "details": {
+              "n_zero_excluded": 0
+            }
+          },
+          "Bias": {
+            "value": 0.41366255897203574,
+            "details": {
+              "bias_std": 6.497079336963009,
+              "bias_abs_mean": 4.948377237356444
+            }
+          },
+          "ErrorP90": {
+            "value": 10.692459105000111,
+            "details": {
+              "p50": 3.8751222900000357,
+              "p90": 10.692459105000111,
+              "p95": 13.345439564999921,
+              "p99": 18.144028335999955,
+              "iqr": 5.496551665000055
+            }
+          },
+          "PeakLoadMAE": {
+            "value": 8.376247859673589,
+            "details": {
+              "peak_rmse": 10.102036698342456,
+              "peak_mape": 7.124023316614158,
+              "threshold": 105.934,
+              "n_peak_samples": 337,
+              "peak_mae_ratio": 1.6927262126337816
+            }
+          },
+          "WorstDayMAE": {
+            "value": 10.56679252854168,
+            "details": {
+              "worst_day": "2021-10-01",
+              "worst_day_rmse": 12.715649293005391,
+              "worst_day_mape": 14.289139501671325,
+              "best_day": "2021-08-17",
+              "best_day_mae": 2.6889358297916703,
+              "median_day_mae": 4.8440415870833355,
+              "n_days": 141,
+              "day_mae_std": 1.3259814414481752
+            }
+          }
+        },
+        "sample_count": 3361
+      },
+      {
+        "category": "night",
+        "dimension": "hour_bucket",
+        "metrics": {
+          "MAE": {
+            "value": 3.190209310735418
+          },
+          "RMSE": {
+            "value": 4.248866398695374
+          },
+          "MAPE": {
+            "value": 5.211393644635484,
+            "details": {
+              "n_zero_excluded": 0
+            }
+          },
+          "Bias": {
+            "value": 0.016911203169906845,
+            "details": {
+              "bias_std": 4.24883274384506,
+              "bias_abs_mean": 3.190209310735418
+            }
+          },
+          "ErrorP90": {
+            "value": 6.929154406000019,
+            "details": {
+              "p50": 2.4813529599999526,
+              "p90": 6.929154406000019,
+              "p95": 8.65060580450005,
+              "p99": 13.09058670800006,
+              "iqr": 3.451194269999995
+            }
+          },
+          "PeakLoadMAE": {
+            "value": 4.605643158151261,
+            "details": {
+              "peak_rmse": 6.057305721797942,
+              "peak_mape": 5.431581782672222,
+              "threshold": 75.9592,
+              "n_peak_samples": 119,
+              "peak_mae_ratio": 1.4436805580915164
+            }
+          },
+          "WorstDayMAE": {
+            "value": 10.199975664999954,
+            "details": {
+              "worst_day": "2021-10-25",
+              "worst_day_rmse": 10.199975664999954,
+              "worst_day_mape": 13.755496365573356,
+              "best_day": "2021-08-08",
+              "best_day_mae": 0.5321654274999995,
+              "median_day_mae": 2.785228196250001,
+              "n_days": 198,
+              "day_mae_std": 1.8552982535321139
+            }
+          }
+        },
+        "sample_count": 1183
+      },
+      {
+        "category": "morning",
+        "dimension": "hour_bucket",
+        "metrics": {
+          "MAE": {
+            "value": 4.486292470571071
+          },
+          "RMSE": {
+            "value": 5.7658303167035525
+          },
+          "MAPE": {
+            "value": 5.961783672039307,
+            "details": {
+              "n_zero_excluded": 0
+            }
+          },
+          "Bias": {
+            "value": 0.5694462287436564,
+            "details": {
+              "bias_std": 5.737641521878778,
+              "bias_abs_mean": 4.486292470571071
+            }
+          },
+          "ErrorP90": {
+            "value": 9.296534861499982,
+            "details": {
+              "p50": 3.6569149000000323,
+              "p90": 9.296534861499982,
+              "p95": 11.126078134500082,
+              "p99": 16.66487494145009,
+              "iqr": 4.359813424999928
+            }
+          },
+          "PeakLoadMAE": {
+            "value": 6.272906397310943,
+            "details": {
+              "peak_rmse": 7.943314146764995,
+              "peak_mape": 5.950962665939512,
+              "threshold": 96.8229,
+              "n_peak_samples": 119,
+              "peak_mae_ratio": 1.398238398066912
+            }
+          },
+          "WorstDayMAE": {
+            "value": 13.136803384999974,
+            "details": {
+              "worst_day": "2021-10-24",
+              "worst_day_rmse": 14.145568501188249,
+              "worst_day_mape": 16.59903330298763,
+              "best_day": "2021-07-05",
+              "best_day_mae": 1.334617024166666,
+              "median_day_mae": 4.190636436666686,
+              "n_days": 197,
+              "day_mae_std": 1.7886365881304929
+            }
+          }
+        },
+        "sample_count": 1182
+      },
+      {
+        "category": "afternoon",
+        "dimension": "hour_bucket",
+        "metrics": {
+          "MAE": {
+            "value": 6.360756641412863
+          },
+          "RMSE": {
+            "value": 8.061314301404174
+          },
+          "MAPE": {
+            "value": 6.836080517626228,
+            "details": {
+              "n_zero_excluded": 0
+            }
+          },
+          "Bias": {
+            "value": 1.081263345050765,
+            "details": {
+              "bias_std": 7.988470306928172,
+              "bias_abs_mean": 6.360756641412863
+            }
+          },
+          "ErrorP90": {
+            "value": 13.284090749000024,
+            "details": {
+              "p50": 5.337930037499959,
+              "p90": 13.284090749000024,
+              "p95": 15.760981866000067,
+              "p99": 21.190764282649994,
+              "iqr": 6.597106439999834
+            }
+          },
+          "PeakLoadMAE": {
+            "value": 9.180990149537811,
+            "details": {
+              "peak_rmse": 11.375058219754687,
+              "peak_mape": 7.321319946582284,
+              "threshold": 111.54090000000001,
+              "n_peak_samples": 119,
+              "peak_mae_ratio": 1.4433801931303747
+            }
+          },
+          "WorstDayMAE": {
+            "value": 15.613489541666686,
+            "details": {
+              "worst_day": "2021-10-24",
+              "worst_day_rmse": 16.15162715239451,
+              "worst_day_mape": 15.629967496653844,
+              "best_day": "2021-05-03",
+              "best_day_mae": 1.8566288508334072,
+              "median_day_mae": 5.679117542500005,
+              "n_days": 197,
+              "day_mae_std": 2.696425724026954
+            }
+          }
+        },
+        "sample_count": 1182
+      },
+      {
+        "category": "evening",
+        "dimension": "hour_bucket",
+        "metrics": {
+          "MAE": {
+            "value": 6.6954640396962
+          },
+          "RMSE": {
+            "value": 8.592554716162544
+          },
+          "MAPE": {
+            "value": 6.623128374538835,
+            "details": {
+              "n_zero_excluded": 0
+            }
+          },
+          "Bias": {
+            "value": 0.6282150854599153,
+            "details": {
+              "bias_std": 8.569559052637876,
+              "bias_abs_mean": 6.6954640396962
+            }
+          },
+          "ErrorP90": {
+            "value": 14.272784353999942,
+            "details": {
+              "p50": 5.323714979999863,
+              "p90": 14.272784353999942,
+              "p95": 16.68811281199997,
+              "p99": 22.010457507600027,
+              "iqr": 7.351241970000103
+            }
+          },
+          "PeakLoadMAE": {
+            "value": 10.454717572857135,
+            "details": {
+              "peak_rmse": 12.091646621612535,
+              "peak_mape": 8.057571388901112,
+              "threshold": 121.0776728,
+              "n_peak_samples": 119,
+              "peak_mae_ratio": 1.561462732212883
+            }
+          },
+          "WorstDayMAE": {
+            "value": 20.298778969999933,
+            "details": {
+              "worst_day": "2021-04-17",
+              "worst_day_rmse": 21.109821951939047,
+              "worst_day_mape": 14.915297707253924,
+              "best_day": "2021-07-02",
+              "best_day_mae": 1.4635628349999787,
+              "median_day_mae": 6.283237550833347,
+              "n_days": 198,
+              "day_mae_std": 2.960144567339283
+            }
+          }
+        },
+        "sample_count": 1185
+      }
+    ]
+  }
+}

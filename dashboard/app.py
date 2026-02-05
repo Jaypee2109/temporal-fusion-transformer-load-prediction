@@ -8,7 +8,7 @@ import os
 # Set FORECAST_API_URL environment variable to override default
 FORECAST_API_URL = os.getenv("FORECAST_API_URL", "http://localhost:8000")
 
-app = Dash(__name__, external_stylesheets=[dbc.themes.BOOTSTRAP, dbc.icons.BOOTSTRAP], use_pages=True)
+app = Dash(__name__, external_stylesheets=[dbc.themes.BOOTSTRAP, dbc.icons.BOOTSTRAP], use_pages=True, suppress_callback_exceptions=True)
 
 def Navbar():
     pages = list(dash.page_registry.values())

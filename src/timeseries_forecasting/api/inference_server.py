@@ -38,6 +38,19 @@ _prediction_stats: Dict[str, Any] = {
     "last_request_time": None,
 }
 
+import asyncio
+from datetime import timezone, timedelta
+
+LIVE_SERIES = ["node1_with_weather", "node2_with_weather", "node3_with_weather"]
+
+_live_cache: Dict[str, Any] = {
+    "generated_at": None,
+    "series": {},  # series_id -> cached response
+    "window_index": 0,
+    "step_hours": 1,
+}
+_live_lock = asyncio.Lock()
+_live_task: Optional[asyncio.Task] = None
 
 # ============== Pydantic Models ==============
 
@@ -740,6 +753,240 @@ async def get_metrics_history():
         "timestamp": datetime.now().isoformat(),
     }
 
+def _run_simulation(series_id: str, step_hours: int, window_index: Optional[int]) -> Dict[str, Any]:
+    """
+    Same logic as simulate_forecast_step(), but callable from background tasks.
+    Returns the same dashboard-ready dict.
+    """
+    # Load test data
+    data_path = PROJECT_ROOT / "dashboard" / "data" / "combined_all_nodes.csv"
+    if not data_path.exists():
+        raise HTTPException(status_code=404, detail="Test data not found")
+
+    df = pd.read_csv(data_path)
+    df["ds"] = pd.to_datetime(df["ds"])
+
+    # Filter to series and only valid kWh rows (no gaps)
+    df = df[df["series_id"] == series_id].copy()
+    df = df.dropna(subset=["kWh"])  # Remove rows with missing target
+    df = df.sort_values("ds").reset_index(drop=True)
+
+    encoder_len = _model_info["encoder_length"]
+    pred_len = _model_info["prediction_length"]
+    min_length = encoder_len + pred_len
+
+    # Apply train/test split - only iterate through test set
+    # Keep encoder_length rows of training data for context
+    total_rows = len(df)
+    test_size = int(total_rows * TEST_SIZE_RATIO)
+    train_size = total_rows - test_size
+    # Test forecast starts at train_size; encoder context starts earlier
+    test_data_start = max(0, train_size - encoder_len)
+    df = df.iloc[test_data_start:].reset_index(drop=True)
+    # Track where test period begins within the sliced dataframe
+    test_offset = train_size - test_data_start  # index in df where test starts
+
+    # Find continuous segments (no time gaps)
+    # Detect gaps > 1 hour and assign segment IDs
+    df["time_diff"] = df["ds"].diff()
+    df["is_gap"] = df["time_diff"] > pd.Timedelta(hours=1.5)
+    df["segment"] = df["is_gap"].cumsum()
+
+    # Find segments long enough for prediction
+    segment_lengths = df.groupby("segment").size()
+    valid_segments = segment_lengths[segment_lengths >= min_length].index.tolist()
+
+    if not valid_segments:
+        raise HTTPException(
+            status_code=400,
+            detail=f"No continuous data segments with {min_length}+ hours found for {series_id}"
+        )
+
+    # Build list of valid window positions across all valid segments
+    # Only include windows where the prediction portion falls in the test set
+    valid_windows = []
+    for seg_id in valid_segments:
+        seg_df = df[df["segment"] == seg_id]
+        seg_length = len(seg_df)
+        # Number of windows in this segment
+        n_windows = (seg_length - min_length) // step_hours + 1
+        for i in range(n_windows):
+            offset = i * step_hours
+            # Store the global index in df for this window start
+            window_start_idx = seg_df.index[offset]
+            # Ensure prediction portion (after encoder) falls in test set
+            forecast_start_pos = df.index.get_loc(window_start_idx) + encoder_len
+            if forecast_start_pos >= test_offset:
+                valid_windows.append(window_start_idx)
+
+    total_windows = len(valid_windows)
+    if total_windows == 0:
+        raise HTTPException(
+            status_code=400,
+            detail=f"No valid forecast windows found for {series_id}"
+        )
+
+    if window_index is not None:
+        # Sequential mode: use window_index to select from valid windows
+        window_index = max(0, min(window_index, total_windows - 1))
+        start_idx = valid_windows[window_index]
+    else:
+        # Random mode (backward compatibility)
+        import random
+        window_index = random.randint(0, total_windows - 1)
+        start_idx = valid_windows[window_index]
+
+    # Get window data using iloc with position relative to start_idx
+    # Need FULL window (encoder + prediction) for TimeSeriesDataSet
+    start_pos = df.index.get_loc(start_idx)
+    full_window_df = df.iloc[start_pos : start_pos + encoder_len + pred_len].copy()
+    actuals_df = df.iloc[start_pos + encoder_len : start_pos + encoder_len + pred_len].copy()
+
+    # Use data directly with prepare_production_data instead of going through API
+    # This preserves column names and formats exactly as in training data
+    start_time = time.time()
+
+    # Make predictions using full window (encoder + prediction period)
+    predictions = predict_with_quantiles(_model, full_window_df, series_id=series_id)
+
+    latency_ms = (time.time() - start_time) * 1000
+
+    # Build prediction dataframe
+    if len(predictions) == 0:
+        raise HTTPException(status_code=500, detail="No predictions generated")
+
+    pred_df = pd.DataFrame([p.dict() for p in predictions])
+    pred_df["ds"] = pd.to_datetime(pred_df["ds"])
+
+    # Merge with actuals where available
+    actuals_df_slim = actuals_df[["ds", "kWh"]].rename(columns={"kWh": "actual"})
+    merged = pred_df.merge(actuals_df_slim, on="ds", how="left")
+
+    # Detect anomalies (actual outside prediction interval)
+    anomalies = []
+    if "q10" in merged.columns and "q90" in merged.columns:
+        for _, row in merged.iterrows():
+            if pd.notna(row.get("actual")):
+                if row["actual"] < row["q10"]:
+                    anomalies.append({
+                        "ds": row["ds"].isoformat(),
+                        "actual": float(row["actual"]),
+                        "predicted": float(row["prediction"]),
+                        "type": "below_lower_bound",
+                    })
+                elif row["actual"] > row["q90"]:
+                    anomalies.append({
+                        "ds": row["ds"].isoformat(),
+                        "actual": float(row["actual"]),
+                        "predicted": float(row["prediction"]),
+                        "type": "above_upper_bound",
+                    })
+
+    # Calculate metrics where actuals exist
+    eval_subset = merged.dropna(subset=["actual"])
+    metrics = {}
+    if len(eval_subset) > 0:
+        errors = eval_subset["actual"] - eval_subset["prediction"]
+        metrics = {
+            "mae": float(errors.abs().mean()),
+            "rmse": float(np.sqrt((errors ** 2).mean())),
+            "mape": float((errors.abs() / eval_subset["actual"].abs() * 100).mean()),
+        }
+
+    # Build result structure matching get_dashboard_forecast
+    result = {
+        "chart_data": {
+            "timestamps": [ts.isoformat() for ts in merged["ds"]],
+            "predictions": merged["prediction"].tolist(),
+            "actuals": merged["actual"].tolist(),
+            "q10": merged["q10"].tolist() if "q10" in merged.columns else None,
+            "q90": merged["q90"].tolist() if "q90" in merged.columns else None,
+        },
+        "summary": {
+            "series_id": series_id,
+            "n_predictions": len(merged),
+            "metrics": metrics,
+        },
+        "anomalies": {
+            "count": len(anomalies),
+            "items": anomalies[:20],
+        },
+        "model": {
+            "run_id": _model_info["run_id"],
+            "encoder_length": encoder_len,
+            "prediction_length": pred_len,
+        },
+        "latency_ms": round(latency_ms, 2),
+        "timestamp": datetime.now().isoformat(),
+    }
+
+    # Add actuals to response
+    actuals_list = []
+    for _, row in actuals_df.iterrows():
+        actuals_list.append({
+            "ds": row["ds"].isoformat(),
+            "actual": float(row["kWh"]) if pd.notna(row["kWh"]) else None,
+        })
+
+    result["actuals_future"] = actuals_list
+    # Extract encoder window info from full_window_df
+    encoder_window = full_window_df.iloc[:encoder_len]
+    result["simulation_info"] = {
+        "history_start": encoder_window["ds"].min().isoformat(),
+        "history_end": encoder_window["ds"].max().isoformat(),
+        "forecast_start": actuals_df["ds"].min().isoformat() if len(actuals_df) > 0 else None,
+        "forecast_end": actuals_df["ds"].max().isoformat() if len(actuals_df) > 0 else None,
+    }
+
+    # Add window navigation info for sequential stepping
+    result["window_info"] = {
+        "current_index": window_index,
+        "total_windows": total_windows,
+        "step_hours": step_hours,
+        "has_previous": window_index > 0,
+        "has_next": window_index < total_windows - 1,
+    }
+
+    return result
+
+async def _live_loop():
+    """
+    Update cached forecasts every full hour (wall-clock).
+    """
+    global _live_cache
+
+    # Initial warm-up immediately
+    await _refresh_live_cache()
+
+    while True:
+        now = datetime.now(timezone.utc)
+        # sleep until next full hour
+        next_hour = (now.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1))
+        sleep_s = (next_hour - now).total_seconds()
+        await asyncio.sleep(max(1.0, sleep_s))
+
+        await _refresh_live_cache()
+
+
+async def _refresh_live_cache():
+    global _live_cache
+    async with _live_lock:
+        # advance rolling index by 1 "hour step"
+        # wrap-around will be handled by server-side window clamp
+        next_index = int(_live_cache.get("window_index", 0)) + 1
+
+        series_results = {}
+        # generate for all series
+        for sid in LIVE_SERIES:
+            try:
+                res = _run_simulation(series_id=sid, step_hours=_live_cache["step_hours"], window_index=next_index)
+                series_results[sid] = res
+            except Exception as e:
+                series_results[sid] = {"error": f"live simulation failed: {e}"}
+
+        _live_cache["window_index"] = next_index
+        _live_cache["generated_at"] = datetime.now(timezone.utc).isoformat()
+        _live_cache["series"] = series_results
 
 @app.post("/dashboard/simulate")
 async def simulate_forecast_step(
@@ -960,6 +1207,18 @@ async def simulate_forecast_step(
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Simulation failed: {str(e)}")
 
+@app.get("/dashboard/live")
+async def get_live_dashboard():
+    """
+    Returns cached live forecasts for all stations in one response.
+    """
+    async with _live_lock:
+        return {
+            "generated_at": _live_cache.get("generated_at"),
+            "window_index": _live_cache.get("window_index"),
+            "step_hours": _live_cache.get("step_hours"),
+            "series": _live_cache.get("series", {}),
+        }
 
 # ============== Startup Event ==============
 
@@ -974,6 +1233,11 @@ async def startup_event():
         print(f"[Startup] Loading model from MLflow run: {run_id}")
         load_model(run_id, tracking_uri)
         print(f"[Startup] Model loaded successfully!")
+
+        global _live_task
+        if _model is not None and _live_task is None:
+            print("[Startup] Starting live simulation loop (hourly)...")
+            _live_task = asyncio.create_task(_live_loop())
     elif _model is None:
         print("[Startup] WARNING: No TFT_RUN_ID environment variable set. Model not loaded.")
 

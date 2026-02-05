@@ -1,0 +1,1 @@
+['hour_of_day', 'day_of_year', 'temperature_2m (°C)', 'cloud_cover (%)', 'wind_speed_100m (km/h)', 'day_of_week_1.0', 'day_of_week_2.0', 'day_of_week_3.0', 'day_of_week_4.0', 'day_of_week_5.0', 'day_of_week_6.0', 'day_of_week_7.0', 'day_type_0.0', 'day_type_1.0', 'day_type_2.0', 'day_type_3.0', 'weather_code_0.0', 'weather_code_1.0', 'weather_code_2.0']

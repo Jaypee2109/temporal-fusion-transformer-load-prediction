@@ -9,12 +9,13 @@ import numpy as np
 dash.register_page(__name__, path="/analysis", name="Analysis")
 
 
+# =========================
+# Data loading
+# =========================
 def load_dataset(path, station_name):
     df = pd.read_csv(path)
     df["Date_Time"] = pd.to_datetime(df["Date_Time"])
     df["station"] = station_name
-
-    # helpful daily keys for CI aggregation
     df["date"] = df["Date_Time"].dt.date
     return df
 
@@ -22,7 +23,6 @@ def load_dataset(path, station_name):
 df1 = load_dataset("./dashboard/data/node1_with_weather.csv", "Station 1")
 df2 = load_dataset("./dashboard/data/node2_with_weather.csv", "Station 2")
 df3 = load_dataset("./dashboard/data/node3_with_weather.csv", "Station 3")
-
 df = pd.concat([df1, df2, df3], ignore_index=True)
 
 STATIONS = ["Station 1", "Station 2", "Station 3"]
@@ -34,18 +34,9 @@ ROLLING_LABELS = {
     "roll_mean_168h": "Rolling Mean 168h",
 }
 
-calendar_map = {
-    0: "Workday",
-    1: "Weekend",
-    2: "Pre-Holiday",
-    3: "Holiday"
-}
+calendar_map = {0: "Workday", 1: "Weekend", 2: "Pre-Holiday", 3: "Holiday"}
+weather_map = {0: "Dry", 1: "Rain", 2: "Snow"}
 
-weather_map = {
-    0: "Dry",
-    1: "Rain",
-    2: "Snow"
-}
 
 # =========================
 # Colors (stable per station)
@@ -54,25 +45,22 @@ def build_color_map(stations):
     palette = px.colors.qualitative.Plotly
     return {s: palette[i % len(palette)] for i, s in enumerate(stations)}
 
+
 STATION_COLOR_MAP = build_color_map(STATIONS)
+
 
 # =========================
 # CI helpers (daily aggregation)
 # =========================
 def _t_crit_95(n: int) -> float:
-    """
-    95% critical value. Uses a small lookup (good enough for dashboards).
-    """
     if n <= 1:
         return np.nan
-    # df = n-1
     t_table = {
         1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571, 6: 2.447, 7: 2.365, 8: 2.306, 9: 2.262, 10: 2.228,
         11: 2.201, 12: 2.179, 13: 2.160, 14: 2.145, 15: 2.131, 16: 2.120, 17: 2.110, 18: 2.101, 19: 2.093, 20: 2.086,
         25: 2.060, 30: 2.042, 40: 2.021, 60: 2.000, 120: 1.980,
     }
     df_ = n - 1
-    # pick nearest key (ceiling-ish)
     keys = sorted(t_table.keys())
     k = None
     for kk in keys:
@@ -83,10 +71,8 @@ def _t_crit_95(n: int) -> float:
         k = keys[-1]
     return t_table[k]
 
+
 def mean_ci95(series: pd.Series):
-    """
-    Return (mean, lower, upper, n) for a sample series.
-    """
     s = pd.to_numeric(series, errors="coerce").dropna()
     n = int(s.shape[0])
     if n == 0:
@@ -102,12 +88,8 @@ def mean_ci95(series: pd.Series):
     half = float(t * sem) if np.isfinite(t) else float(1.96 * sem)
     return m, m - half, m + half, n
 
+
 def calendar_daily_ci(data: pd.DataFrame) -> pd.DataFrame:
-    """
-    Build CI on DAILY aggregates per (station, Tag_Typ):
-      1) daily_mean_kWh = mean(kWh) per day
-      2) mean + 95% CI across days
-    """
     tmp = data.copy()
     tmp = tmp.dropna(subset=["kWh", "Tag_Typ", "station", "date"])
 
@@ -126,12 +108,8 @@ def calendar_daily_ci(data: pd.DataFrame) -> pd.DataFrame:
     out["Calendar"] = out["Tag_Typ"].map(calendar_map)
     return out
 
+
 def weather_daily_ci(data: pd.DataFrame) -> pd.DataFrame:
-    """
-    CI on DAILY aggregates per (station, Wetter):
-      1) daily_mean_kWh = mean(kWh) per day
-      2) mean + 95% CI across days
-    """
     tmp = data.copy()
     tmp = tmp.dropna(subset=["kWh", "Wetter", "station", "date"])
 
@@ -150,20 +128,17 @@ def weather_daily_ci(data: pd.DataFrame) -> pd.DataFrame:
     out["Weather"] = out["Wetter"].map(weather_map)
     return out
 
+
 # =========================
 # Helpers (UI)
 # =========================
 def enforce_min_one(selected):
-    """Ensure at least one station is selected."""
     if not selected or len(selected) == 0:
-        return [STATIONS[0]]  # fallback
+        return [STATIONS[0]]
     return selected
 
 
 def station_checklist(checklist_id):
-    """
-    Checklist with colored-dot labels (acts as legend).
-    """
     options = [
         {
             "label": html.Span(
@@ -176,7 +151,7 @@ def station_checklist(checklist_id):
                             "borderRadius": "50%",
                             "backgroundColor": STATION_COLOR_MAP.get(s, "#888"),
                             "marginRight": "10px",
-                            "flex": "0 0 10px",  # prevent stretching if label wraps
+                            "flex": "0 0 10px",
                         }
                     ),
                     html.Span(s),
@@ -191,49 +166,112 @@ def station_checklist(checklist_id):
     return dcc.Checklist(
         id=checklist_id,
         options=options,
-        value=STATIONS,  # default: all visible
+        value=STATIONS,
         inputStyle={"margin-right": "8px"},
         labelStyle={"display": "flex", "alignItems": "center", "marginBottom": "8px"},
     )
 
 
-def graph_with_checklist(graph_component, checklist_id):
-    """Graph left, checklist right."""
-    return dbc.Row(
+def analysis_panel(title: str, checklist_component, full_height_css: str):
+    """
+    Checklist panel with fixed height so it matches the left chart block.
+    The checklist area scrolls if needed.
+    """
+    return dbc.Container(
         [
-            dbc.Col(graph_component, width=10),
-            dbc.Col(
-                dbc.Container(
-                    [
-                        html.Div("Stations", className="fw-bold mb-2"),
-                        station_checklist(checklist_id),
-                    ],
-                    fluid=True,
-                    className="p-2",
-                ),
-                width=2,
+            html.Div(title, className="fw-bold mb-2"),
+            html.Div(
+                checklist_component,
+                style={
+                    "overflowY": "auto",
+                    "flex": "1 1 auto",
+                    "minHeight": 0,  # important for proper scrolling inside flex
+                },
             ),
         ],
+        fluid=True,
+        className="p-2 checklist-panel",
+        style={
+            "backgroundColor": "#0f0f0f",
+            "borderRadius": "3px",
+            "border": "1px solid #222",
+            "height": full_height_css,
+            "display": "flex",
+            "flexDirection": "column",
+        },
+    )
+
+
+def template_chart_block(
+    graph_id: str,
+    checklist_id: str,
+    checklist_title: str = "Stations",
+    tabs_component=None,
+    graph_height_px: int = 500,
+    tabs_height_px: int = 48,
+):
+    """
+    Apply your template layout so that:
+    - The checklist column is exactly as high as the chart area.
+    - If tabs exist, checklist height = (tabs height + graph height).
+    - If no tabs, checklist height = (graph height).
+    """
+    has_tabs = tabs_component is not None
+    total_h = graph_height_px + (tabs_height_px if has_tabs else 0)
+    full_height_css = f"{total_h}px"
+
+    # LEFT: Tabs (optional) + Graph inside a fixed-height wrapper
+    left_children = []
+    if has_tabs:
+        # Tabs should have a stable height
+        # (Your tab styles already set height to 48px in most places)
+        left_children.append(
+            html.Div(
+                tabs_component,
+                style={"height": f"{tabs_height_px}px"},
+            )
+        )
+
+    left_children.append(
+        dcc.Graph(
+            id=graph_id,
+            config={"scrollZoom": True},
+            style={"height": f"{graph_height_px}px"},
+        )
+    )
+
+    left = html.Div(
+        left_children,
+        className="shadow",
+        style={
+            "borderRadius": "3px",
+            "overflow": "hidden",
+            "height": full_height_css,  # forces the wrapper to exact same height
+        },
+    )
+
+    # RIGHT: Checklist panel with exact same height
+    right = analysis_panel(
+        checklist_title,
+        station_checklist(checklist_id),
+        full_height_css=full_height_css,
+    )
+
+    return dbc.Row(
+        [
+            dbc.Col(left, width=10),
+            dbc.Col(right, width=2),
+        ],
         className="g-2 align-items-start",
-        style={"backgroundColor": "#111111"},
     )
 
 
 def weather_dependency_plot(data, xcol, xlabel):
-    """
-    Average kWh vs weather feature (no time axis).
-    Uses binning; returns one line per station.
-    """
     temp = data.copy()
-
     temp = temp.dropna(subset=[xcol, "kWh", "station"])
     temp["bin"] = pd.cut(temp[xcol], bins=20)
 
-    grouped = (
-        temp.groupby(["station", "bin"], observed=True)["kWh"]
-        .mean()
-        .reset_index()
-    )
+    grouped = temp.groupby(["station", "bin"], observed=True)["kWh"].mean().reset_index()
     grouped["mid"] = grouped["bin"].apply(lambda x: x.mid)
 
     fig = px.line(
@@ -246,7 +284,7 @@ def weather_dependency_plot(data, xcol, xlabel):
         color_discrete_map=STATION_COLOR_MAP,
         category_orders={"station": STATIONS},
     )
-    fig.update_layout(xaxis_title=xlabel, yaxis_title="kWh", showlegend=False)
+    fig.update_layout(xaxis_title=xlabel, yaxis_title="kWh", showlegend=False, height=500)
     return fig
 
 
@@ -255,175 +293,173 @@ def weather_dependency_plot(data, xcol, xlabel):
 # =========================
 layout = html.Div(
     [
-        # Calendar Feature Analysis
-        dbc.Row([
-            dbc.Col(
-                dbc.Container(
-                    [
-                        html.H1("Calendar Feature Analysis", className="display-5"),
-                        dbc.Row([
-                            dbc.Col(
-                                dbc.Container(
-                                    [
-                                        graph_with_checklist(
-                                            dcc.Graph(id="calendar-graph", style={"height": "500px"}),
-                                            "calendar-stations"
-                                        )
-                                    ],
-                                    fluid=True,
-                                    className="card-2 shadow rounded-3 p-3 mb-3 h-100",
-                                    style={"overflow": "hidden"},
-                                )
-                            )
-                        ])
-                    ],
-                    fluid=True,
-                    className="card-1 py-2 shadow rounded-3"
-                ),
-                className="page-div pt-3"
-            )
-        ]),
+        # =========================
+        # Calendar Feature Analysis (no tabs -> checklist height == graph height)
+        # =========================
+        dbc.Row(
+            [
+                dbc.Col(
+                    dbc.Container(
+                        [
+                            html.H1("Calendar Feature Analysis", className="display-5"),
+                            dbc.Container(
+                                [
+                                    template_chart_block(
+                                        graph_id="calendar-graph",
+                                        checklist_id="calendar-stations",
+                                        checklist_title="Stations",
+                                        tabs_component=None,
+                                        graph_height_px=500,
+                                    )
+                                ],
+                                fluid=True,
+                                className="card-2 shadow rounded-3 p-3 mb-3 h-100",
+                                style={"overflow": "hidden"},
+                            ),
+                        ],
+                        fluid=True,
+                        className="card-1 py-2 shadow rounded-3",
+                    ),
+                    className="page-div pt-3",
+                )
+            ]
+        ),
 
-        # Weather Feature Analysis
-        dbc.Row([
-            dbc.Col(
-                dbc.Container(
-                    [
-                        html.H1("Weather Feature Analysis", className="display-5"),
-                        dbc.Row([
-                            dbc.Col(
-                                dbc.Container(
-                                    [
-                                        graph_with_checklist(
-                                            dcc.Graph(id="temp-graph", style={"height": "500px"}),
-                                            "temp-stations"
-                                        ),
-                                        graph_with_checklist(
-                                            dcc.Graph(id="cloud-graph", style={"height": "500px"}),
-                                            "cloud-stations"
-                                        ),
-                                        graph_with_checklist(
-                                            dcc.Graph(id="wind-graph", style={"height": "500px"}),
-                                            "wind-stations"
-                                        ),
-                                        graph_with_checklist(
-                                            dcc.Graph(id="weather-category-graph", style={"height": "500px"}),
-                                            "weather-category-stations"
-                                        ),
-                                    ],
-                                    fluid=True,
-                                    className="card-2 shadow rounded-3 p-3 mb-3 h-100",
-                                    style={"overflow": "hidden"},
-                                )
-                            )
-                        ])
-                    ],
-                    fluid=True,
-                    className="card-1 py-2 shadow rounded-3"
-                ),
-                className="page-div pt-3"
-            )
-        ]),
+        # =========================
+        # Weather Feature Analysis (no tabs -> checklist height == graph height)
+        # =========================
+        dbc.Row(
+            [
+                dbc.Col(
+                    dbc.Container(
+                        [
+                            html.H1("Weather Feature Analysis", className="display-5"),
 
-        # Rolling Means
+                            dbc.Container(
+                                [
+                                    template_chart_block(
+                                        graph_id="temp-graph",
+                                        checklist_id="temp-stations",
+                                        checklist_title="Stations",
+                                        tabs_component=None,
+                                        graph_height_px=500,
+                                    ),
+                                
+                                    template_chart_block(
+                                        graph_id="cloud-graph",
+                                        checklist_id="cloud-stations",
+                                        checklist_title="Stations",
+                                        tabs_component=None,
+                                        graph_height_px=500,
+                                    ),
+                            
+                                    template_chart_block(
+                                        graph_id="wind-graph",
+                                        checklist_id="wind-stations",
+                                        checklist_title="Stations",
+                                        tabs_component=None,
+                                        graph_height_px=500,
+                                    ),
+                                
+                                    template_chart_block(
+                                        graph_id="weather-category-graph",
+                                        checklist_id="weather-category-stations",
+                                        checklist_title="Stations",
+                                        tabs_component=None,
+                                        graph_height_px=500,
+                                    )
+                                ],
+                                fluid=True,
+                                className="card-2 shadow rounded-3 p-3 mb-3 h-100",
+                                style={"overflow": "hidden", "display": "flex", "flexDirection": "column", "gap": "1rem"},
+                            ),
+                        ],
+                        fluid=True,
+                        className="card-1 py-2 shadow rounded-3",
+                    ),
+                    className="page-div pt-3",
+                )
+            ]
+        ),
+
+        # =========================
+        # Rolling Mean Analysis (tabs -> checklist height == tabs + graph)
+        # =========================
         dbc.Row(
             [
                 dbc.Col(
                     dbc.Container(
                         [
                             html.H1("Rolling Mean Analysis", className="display-5"),
-
-                            dbc.Row(
+                            dbc.Container(
                                 [
-                                    dbc.Col(
-                                        dbc.Container(
-                                            [
-                                                dbc.Row(
-                                                    [
-                                                        dbc.Col(
-                                                            [
-                                                                dcc.Tabs(
-                                                                    id="rolling-tabs",
-                                                                    value="roll_mean_168h",
-                                                                    children=[
-                                                                        dcc.Tab(
-                                                                            label="3h",
-                                                                            value="roll_mean_3h",
-                                                                            style={"backgroundColor": "#111111", "borderColor": "#111111"},
-                                                                            selected_style={"backgroundColor": "#111111", "borderColor": "#111111", "color": "white"},
-                                                                            className="diagramm-tab-left",
-                                                                            selected_className="selected-diagramm-tab",
-                                                                        ),
-                                                                        dcc.Tab(
-                                                                            label="6h",
-                                                                            value="roll_mean_6h",
-                                                                            style={"backgroundColor": "#111111", "borderColor": "#111111"},
-                                                                            selected_style={"backgroundColor": "#111111", "borderColor": "#111111", "color": "white"},
-                                                                            className="diagramm-tab",
-                                                                            selected_className="selected-diagramm-tab"
-                                                                        ),
-                                                                        dcc.Tab(
-                                                                            label="24h",
-                                                                            value="roll_mean_24h",
-                                                                            style={"backgroundColor": "#111111", "borderColor": "#111111"},
-                                                                            selected_style={"backgroundColor": "#111111", "borderColor": "#111111", "color": "white"},
-                                                                            className="diagramm-tab",
-                                                                            selected_className="selected-diagramm-tab"
-                                                                        ),
-                                                                        dcc.Tab(
-                                                                            label="168h",
-                                                                            value="roll_mean_168h",
-                                                                            style={"backgroundColor": "#111111", "borderColor": "#111111"},
-                                                                            selected_style={"backgroundColor": "#111111", "borderColor": "#111111", "color": "white"},
-                                                                            className="diagramm-tab-right",
-                                                                            selected_className="selected-diagramm-tab"
-                                                                        ),
-                                                                    ],
-                                                                    className="rounded-top"
-                                                                ),
-                                                                dcc.Graph(id="rolling-graph", style={"height": "500px"})
-                                                            ],
-                                                            width=10,
-                                                        ),
-                                                        dbc.Col(
-                                                            dbc.Container(
-                                                                [
-                                                                    html.Div("Stations", className="fw-bold mb-2"),
-                                                                    station_checklist("rolling-stations"),
-                                                                ],
-                                                                fluid=True,
-                                                                className="p-2",
-                                                            ),
-                                                            width=2,
-                                                        ),
-                                                    ],
-                                                    className="g-2 align-items-start",
-                                                    style={"backgroundColor": "#111111"},
+                                    template_chart_block(
+                                        graph_id="rolling-graph",
+                                        checklist_id="rolling-stations",
+                                        checklist_title="Stations",
+                                        tabs_component=dcc.Tabs(
+                                            id="rolling-tabs",
+                                            value="roll_mean_168h",
+                                            children=[
+                                                dcc.Tab(
+                                                    label="3h",
+                                                    value="roll_mean_3h",
+                                                    style={"backgroundColor": "#111111", "borderColor": "#111111"},
+                                                    selected_style={"backgroundColor": "#111111", "borderColor": "#111111", "color": "white"},
+                                                    className="diagramm-tab-left",
+                                                    selected_className="selected-diagramm-tab",
+                                                ),
+                                                dcc.Tab(
+                                                    label="6h",
+                                                    value="roll_mean_6h",
+                                                    style={"backgroundColor": "#111111", "borderColor": "#111111"},
+                                                    selected_style={"backgroundColor": "#111111", "borderColor": "#111111", "color": "white"},
+                                                    className="diagramm-tab",
+                                                    selected_className="selected-diagramm-tab",
+                                                ),
+                                                dcc.Tab(
+                                                    label="24h",
+                                                    value="roll_mean_24h",
+                                                    style={"backgroundColor": "#111111", "borderColor": "#111111"},
+                                                    selected_style={"backgroundColor": "#111111", "borderColor": "#111111", "color": "white"},
+                                                    className="diagramm-tab",
+                                                    selected_className="selected-diagramm-tab",
+                                                ),
+                                                dcc.Tab(
+                                                    label="168h",
+                                                    value="roll_mean_168h",
+                                                    style={"backgroundColor": "#111111", "borderColor": "#111111"},
+                                                    selected_style={"backgroundColor": "#111111", "borderColor": "#111111", "color": "white"},
+                                                    className="diagramm-tab-right",
+                                                    selected_className="selected-diagramm-tab",
                                                 ),
                                             ],
-                                            fluid=True,
-                                            className="card-2 shadow rounded-3 p-3 mb-3 h-100",
-                                            style={"overflow": "hidden"},
-                                        )
+                                            style={"height": "48px"},
+                                        ),
+                                        graph_height_px=500,
+                                        tabs_height_px=48,
                                     )
-                                ]
+                                ],
+                                fluid=True,
+                                className="card-2 shadow rounded-3 p-3 mb-3 h-100",
+                                style={"overflow": "hidden"},
                             ),
                         ],
                         fluid=True,
-                        className="card-1 py-2 shadow rounded-3"
+                        className="card-1 py-2 shadow rounded-3",
                     ),
-                    className="page-div pt-3"
+                    className="page-div pt-3",
                 )
             ]
         ),
     ]
 )
 
+
 # =========================
 # Callbacks
 # =========================
 
-# Calendar Plot (DAILY mean + 95% CI across days)
 @callback(
     Output("calendar-graph", "figure"),
     Output("calendar-stations", "value"),
@@ -434,43 +470,39 @@ def calendar_graph(selected_stations):
     selected_stations = sorted(selected_stations, key=lambda s: STATIONS.index(s))
 
     temp = df[df["station"].isin(selected_stations)].copy()
-
-    # NEW: CI computed on DAILY aggregates
     cal_ci = calendar_daily_ci(temp)
 
     cal_order = ["Workday", "Weekend", "Pre-Holiday", "Holiday"]
 
     fig = go.Figure()
     for st in selected_stations:
-        t_st = (
-            cal_ci[cal_ci["station"] == st]
-            .set_index("Calendar")
-            .reindex(cal_order)
-        )
+        t_st = cal_ci[cal_ci["station"] == st].set_index("Calendar").reindex(cal_order)
 
         y = t_st["mean"].values
         err_plus = (t_st["ci_high"] - t_st["mean"]).values
         err_minus = (t_st["mean"] - t_st["ci_low"]).values
 
-        fig.add_trace(go.Bar(
-            name=st,
-            x=cal_order,
-            y=y,
-            marker_color=STATION_COLOR_MAP.get(st),
-            error_y=dict(
-                type="data",
-                symmetric=False,
-                array=err_plus,
-                arrayminus=err_minus,
-                visible=True,
-            ),
-            hovertemplate=(
-                f"<b>{st}</b><br>"
-                "Calendar: %{x}<br>"
-                "Mean (daily): %{y:.2f} kWh<br>"
-                "<extra></extra>"
-            ),
-        ))
+        fig.add_trace(
+            go.Bar(
+                name=st,
+                x=cal_order,
+                y=y,
+                marker_color=STATION_COLOR_MAP.get(st),
+                error_y=dict(
+                    type="data",
+                    symmetric=False,
+                    array=err_plus,
+                    arrayminus=err_minus,
+                    visible=True,
+                ),
+                hovertemplate=(
+                    f"<b>{st}</b><br>"
+                    "Calendar: %{x}<br>"
+                    "Mean (daily): %{y:.2f} kWh<br>"
+                    "<extra></extra>"
+                ),
+            )
+        )
 
     fig.update_layout(
         barmode="group",
@@ -479,12 +511,11 @@ def calendar_graph(selected_stations):
         xaxis_title="Calendar Category",
         yaxis_title="kWh (daily mean)",
         height=500,
-        showlegend=False,  # legend replaced by checklist
+        showlegend=False,
     )
     return fig, selected_stations
 
 
-# Weather: Temperature
 @callback(
     Output("temp-graph", "figure"),
     Output("temp-stations", "value"),
@@ -497,7 +528,6 @@ def temp_graph(selected_stations):
     return fig, selected_stations
 
 
-# Weather: Cloud cover
 @callback(
     Output("cloud-graph", "figure"),
     Output("cloud-stations", "value"),
@@ -510,7 +540,6 @@ def cloud_graph(selected_stations):
     return fig, selected_stations
 
 
-# Weather: Wind speed
 @callback(
     Output("wind-graph", "figure"),
     Output("wind-stations", "value"),
@@ -523,7 +552,6 @@ def wind_graph(selected_stations):
     return fig, selected_stations
 
 
-# Weather Category Plot (DAILY mean + 95% CI across days)
 @callback(
     Output("weather-category-graph", "figure"),
     Output("weather-category-stations", "value"),
@@ -534,43 +562,39 @@ def weather_category_plot(selected_stations):
     selected_stations = sorted(selected_stations, key=lambda s: STATIONS.index(s))
 
     temp = df[df["station"].isin(selected_stations)].copy()
-
-    # NEW: CI computed on DAILY aggregates
     wet_ci = weather_daily_ci(temp)
 
     weather_order = ["Dry", "Rain", "Snow"]
 
     fig = go.Figure()
     for st in selected_stations:
-        t_st = (
-            wet_ci[wet_ci["station"] == st]
-            .set_index("Weather")
-            .reindex(weather_order)
-        )
+        t_st = wet_ci[wet_ci["station"] == st].set_index("Weather").reindex(weather_order)
 
         y = t_st["mean"].values
         err_plus = (t_st["ci_high"] - t_st["mean"]).values
         err_minus = (t_st["mean"] - t_st["ci_low"]).values
 
-        fig.add_trace(go.Bar(
-            name=st,
-            x=weather_order,
-            y=y,
-            marker_color=STATION_COLOR_MAP.get(st),
-            error_y=dict(
-                type="data",
-                symmetric=False,
-                array=err_plus,
-                arrayminus=err_minus,
-                visible=True,
-            ),
-            hovertemplate=(
-                f"<b>{st}</b><br>"
-                "Weather: %{x}<br>"
-                "Mean (daily): %{y:.2f} kWh<br>"
-                "<extra></extra>"
-            ),
-        ))
+        fig.add_trace(
+            go.Bar(
+                name=st,
+                x=weather_order,
+                y=y,
+                marker_color=STATION_COLOR_MAP.get(st),
+                error_y=dict(
+                    type="data",
+                    symmetric=False,
+                    array=err_plus,
+                    arrayminus=err_minus,
+                    visible=True,
+                ),
+                hovertemplate=(
+                    f"<b>{st}</b><br>"
+                    "Weather: %{x}<br>"
+                    "Mean (daily): %{y:.2f} kWh<br>"
+                    "<extra></extra>"
+                ),
+            )
+        )
 
     fig.update_layout(
         barmode="group",
@@ -579,12 +603,11 @@ def weather_category_plot(selected_stations):
         xaxis_title="Weather Category",
         yaxis_title="kWh (daily mean)",
         height=500,
-        showlegend=False,  # legend replaced by checklist
+        showlegend=False,
     )
     return fig, selected_stations
 
 
-# Rolling Means
 @callback(
     Output("rolling-graph", "figure"),
     Output("rolling-stations", "value"),
@@ -596,7 +619,6 @@ def update_rolling(tab_value, selected_stations):
     selected_stations = sorted(selected_stations, key=lambda s: STATIONS.index(s))
 
     temp = df[df["station"].isin(selected_stations)].copy()
-
     label = ROLLING_LABELS.get(tab_value, tab_value)
 
     fig = px.line(
@@ -609,11 +631,10 @@ def update_rolling(tab_value, selected_stations):
         color_discrete_map=STATION_COLOR_MAP,
         category_orders={"station": STATIONS},
     )
-
     fig.update_layout(
-        showlegend=False,  # legend replaced by checklist
+        showlegend=False,
         yaxis_title=label,
         xaxis_title="Date_Time",
+        height=500,
     )
-
     return fig, selected_stations
