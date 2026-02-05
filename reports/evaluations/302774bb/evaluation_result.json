@@ -1,0 +1,42 @@
+{
+  "model_name": "SARIMA",
+  "model_params": {
+    "node": "node3"
+  },
+  "evaluation_timestamp": "2026-02-05T23:54:15.070068",
+  "test_metrics": {
+    "overall_metrics": {
+      "MAE": {
+        "value": 17.0663870031779
+      },
+      "RMSE": {
+        "value": 21.168532068867137
+      },
+      "MAPE": {
+        "value": 29.581157890022
+      },
+      "Bias": {
+        "value": 3.5241702148944776
+      },
+      "n_samples": {
+        "value": 4677
+      }
+    },
+    "per_series_metrics": [
+      {
+        "series_id": "node3",
+        "overall_metrics": {
+          "MAE": {
+            "value": 17.0663870031779
+          },
+          "RMSE": {
+            "value": 21.168532068867137
+          },
+          "MAPE": {
+            "value": 29.581157890022
+          }
+        }
+      }
+    ]
+  }
+}

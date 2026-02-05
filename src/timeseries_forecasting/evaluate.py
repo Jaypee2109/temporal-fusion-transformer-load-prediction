@@ -1,8 +1,12 @@
 """
 Standalone evaluation script using the full evaluation pipeline.
 
-Re-evaluates a saved TFT model on the test set using the modular evaluation
+Re-evaluates trained models on the test set using the modular evaluation
 framework (Evaluator, adapters, metrics).
+
+Supports:
+- TFT: Loads model checkpoint and generates new predictions
+- Baseline (SARIMA, ETS, RF): Loads saved predictions from MLflow artifacts
 
 Usage:
     # View evaluation summary
@@ -29,9 +33,12 @@ import json
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
+import numpy as np
+import pandas as pd
 import mlflow
+from mlflow.tracking import MlflowClient
 
 from timeseries_forecasting.config import COMBINED_DATA_PATH, TEST_SIZE_RATIO
 from timeseries_forecasting.evaluation import (
@@ -44,6 +51,165 @@ from timeseries_forecasting.evaluation import (
 from timeseries_forecasting.evaluation.adapters import get_adapter
 from timeseries_forecasting.models.tft_model import TFTForecaster
 from timeseries_forecasting.utils.data_utils import load_combined_dataset
+
+# Baseline model types (no checkpoint, predictions saved during training)
+BASELINE_MODELS = {"SARIMA", "ETS_HoltWinters", "RandomForest", "RF", "ETS", "ARIMA"}
+
+
+def get_model_type_from_run(run_id: str, tracking_uri: Optional[str] = None) -> Tuple[str, dict]:
+    """
+    Get model type and run info from MLflow run.
+
+    Returns:
+        Tuple of (model_type, run_info_dict)
+    """
+    if tracking_uri:
+        mlflow.set_tracking_uri(tracking_uri)
+
+    client = MlflowClient()
+    run = client.get_run(run_id)
+    tags = run.data.tags or {}
+
+    model_type = tags.get("model", tags.get("mlflow.runName", "Unknown"))
+    node = tags.get("node", "unknown")
+
+    return model_type, {"run": run, "node": node, "tags": tags}
+
+
+def _load_baseline_predictions(run_id: str, tracking_uri: Optional[str] = None) -> pd.DataFrame:
+    """
+    Load predictions from a baseline model's MLflow artifacts.
+
+    Args:
+        run_id: MLflow run ID
+        tracking_uri: MLflow tracking URI
+
+    Returns:
+        DataFrame with columns: timestamp, y_true, y_pred, node, model, split
+    """
+    if tracking_uri:
+        mlflow.set_tracking_uri(tracking_uri)
+
+    client = MlflowClient()
+    run = client.get_run(run_id)
+
+    artifact_uri = run.info.artifact_uri
+
+    # Handle relative paths (from SQLite backend)
+    if artifact_uri.startswith("./") or artifact_uri.startswith(".."):
+        # Resolve relative to project root
+        from timeseries_forecasting.config import PROJECT_ROOT
+        artifact_dir = PROJECT_ROOT / artifact_uri
+    else:
+        # Handle file:// URIs
+        from urllib.parse import urlparse, unquote
+        u = urlparse(artifact_uri)
+        p = unquote(u.path)
+        if len(p) >= 3 and p[0] == "/" and p[2] == ":":
+            p = p[1:]
+        artifact_dir = Path(p)
+
+    # Try parquet first, then CSV
+    pred_parquet = artifact_dir / "predictions" / "predictions.parquet"
+    pred_csv = artifact_dir / "predictions" / "predictions.csv"
+
+    if pred_parquet.exists():
+        df = pd.read_parquet(pred_parquet)
+    elif pred_csv.exists():
+        df = pd.read_csv(pred_csv)
+    else:
+        raise FileNotFoundError(
+            f"No predictions found for run {run_id}. "
+            f"Looked in: {pred_parquet}, {pred_csv}. "
+            "Baseline models must be trained with --comprehensive-eval to save predictions."
+        )
+
+    # Normalize column names
+    if "timestamp" in df.columns and "Date_Time" not in df.columns:
+        df["Date_Time"] = pd.to_datetime(df["timestamp"])
+
+    return df
+
+
+def evaluate_baseline_model(
+    run_id: str,
+    tracking_uri: Optional[str] = None,
+    log_to_mlflow: bool = False,
+) -> Tuple[dict, pd.DataFrame]:
+    """
+    Evaluate a baseline model using saved predictions from MLflow artifacts.
+
+    Args:
+        run_id: MLflow run ID
+        tracking_uri: MLflow tracking URI
+        log_to_mlflow: Whether to log results back to MLflow
+
+    Returns:
+        Tuple of (result_dict, predictions_df)
+    """
+    model_type, run_info = get_model_type_from_run(run_id, tracking_uri)
+    node = run_info["node"]
+
+    print(f"Loading baseline model predictions from MLflow run: {run_id}")
+    print(f"  Model type: {model_type}")
+    print(f"  Node: {node}")
+
+    # Load predictions
+    df = _load_baseline_predictions(run_id, tracking_uri)
+    print(f"  Loaded {len(df)} predictions")
+
+    # Compute metrics
+    y_true = df["y_true"].values
+    y_pred = df["y_pred"].values
+
+    mae = np.mean(np.abs(y_true - y_pred))
+    rmse = np.sqrt(np.mean((y_true - y_pred) ** 2))
+    mape = np.mean(np.abs((y_true - y_pred) / np.clip(np.abs(y_true), 1e-6, None))) * 100
+    bias = np.mean(y_pred - y_true)
+
+    print(f"\nTest Set Metrics:")
+    print(f"  MAE:  {mae:.2f}")
+    print(f"  RMSE: {rmse:.2f}")
+    print(f"  MAPE: {mape:.2f}%")
+    print(f"  Bias: {bias:.2f}")
+
+    # Build result dict (compatible with TFT evaluation format)
+    result_dict = {
+        "model_name": model_type,
+        "model_params": {"node": node},
+        "evaluation_timestamp": datetime.now().isoformat(),
+        "test_metrics": {
+            "overall_metrics": {
+                "MAE": {"value": float(mae)},
+                "RMSE": {"value": float(rmse)},
+                "MAPE": {"value": float(mape)},
+                "Bias": {"value": float(bias)},
+                "n_samples": {"value": len(df)},
+            },
+            "per_series_metrics": [
+                {
+                    "series_id": node,
+                    "overall_metrics": {
+                        "MAE": {"value": float(mae)},
+                        "RMSE": {"value": float(rmse)},
+                        "MAPE": {"value": float(mape)},
+                    },
+                }
+            ],
+        },
+    }
+
+    # Log to MLflow if requested
+    if log_to_mlflow:
+        print("\nLogging results to MLflow...")
+        with mlflow.start_run(run_id=run_id):
+            mlflow.log_metric("eval_MAE", mae)
+            mlflow.log_metric("eval_RMSE", rmse)
+            mlflow.log_metric("eval_MAPE", mape)
+            mlflow.log_metric("eval_Bias", bias)
+        print("  Results logged to MLflow")
+
+    return result_dict, df
 
 
 def evaluate_model(
@@ -59,12 +225,11 @@ def evaluate_model(
     deduplicate_for_overall: bool = False,
 ) -> dict:
     """
-    Re-evaluate a saved TFT model using the full evaluation pipeline.
+    Evaluate a trained model using the full evaluation pipeline.
 
-    This matches the evaluation in main.py's run_comprehensive_evaluation():
-    - Evaluates train/val/test splits (with default_comprehensive config)
-    - Computes all metrics (point, quantile, per-horizon, per-series)
-    - Optionally logs to MLflow with full artifacts
+    Supports both TFT and baseline models (SARIMA, ETS, RF).
+    - TFT: Loads model checkpoint and generates new predictions
+    - Baseline: Loads saved predictions from MLflow artifacts
 
     Args:
         run_id: MLflow run ID of the saved model
@@ -87,8 +252,21 @@ def evaluate_model(
     if tracking_uri:
         mlflow.set_tracking_uri(tracking_uri)
 
-    # Load model from MLflow
-    print(f"Loading model from MLflow run: {run_id}")
+    # Detect model type
+    model_type, run_info = get_model_type_from_run(run_id, tracking_uri)
+
+    # Check if this is a baseline model
+    if model_type in BASELINE_MODELS:
+        print(f"Detected baseline model: {model_type}")
+        result_dict, _ = evaluate_baseline_model(
+            run_id=run_id,
+            tracking_uri=tracking_uri,
+            log_to_mlflow=log_to_mlflow,
+        )
+        return result_dict
+
+    # TFT model - load and evaluate
+    print(f"Loading TFT model from MLflow run: {run_id}")
     model = TFTForecaster.load_from_mlflow(run_id, tracking_uri)
     print(f"  Model loaded: {model.get_name()}")
     print(f"  Hidden size: {model.hidden_size}, LR: {model.learning_rate}")
@@ -230,8 +408,9 @@ def evaluate_model_with_predictions(
     """
     Evaluate model and return both results and raw predictions.
 
-    Same as evaluate_model but also returns the prediction objects
-    for comprehensive analysis export.
+    Supports both TFT and baseline models (SARIMA, ETS, RF).
+    - TFT: Loads model checkpoint and generates new predictions
+    - Baseline: Loads saved predictions from MLflow artifacts
 
     Args:
         deduplicate_for_overall: If True, deduplicate predictions by timestamp
@@ -243,8 +422,22 @@ def evaluate_model_with_predictions(
     if tracking_uri:
         mlflow.set_tracking_uri(tracking_uri)
 
-    # Load model from MLflow
-    print(f"Loading model from MLflow run: {run_id}")
+    # Detect model type
+    model_type, run_info = get_model_type_from_run(run_id, tracking_uri)
+
+    # Check if this is a baseline model
+    if model_type in BASELINE_MODELS:
+        print(f"Detected baseline model: {model_type}")
+        result_dict, predictions_df = evaluate_baseline_model(
+            run_id=run_id,
+            tracking_uri=tracking_uri,
+            log_to_mlflow=log_to_mlflow,
+        )
+        # Return predictions_df as a list for compatibility (wrapped in container)
+        return result_dict, predictions_df
+
+    # TFT model - load and evaluate
+    print(f"Loading TFT model from MLflow run: {run_id}")
     model = TFTForecaster.load_from_mlflow(run_id, tracking_uri)
     print(f"  Model loaded: {model.get_name()}")
     print(f"  Hidden size: {model.hidden_size}, LR: {model.learning_rate}")
@@ -550,17 +743,33 @@ def export_comprehensive_report(
     print(f"  - evaluation_summary.txt")
 
     # 3. Predictions with errors (Parquet)
-    if predictions:
-        predictions_path = output_dir / "predictions.parquet"
-        dfs = []
-        for pred in predictions:
-            df = pred.to_dataframe()
-            df["error"] = df["y_pred"] - df["y_true"]
-            df["abs_error"] = np.abs(df["error"])
-            df["pct_error"] = (df["error"] / df["y_true"].replace(0, np.nan)) * 100
-            dfs.append(df)
+    # Handle both DataFrame (baseline) and list of PredictionResult (TFT)
+    has_predictions = (
+        (isinstance(predictions, pd.DataFrame) and not predictions.empty) or
+        (isinstance(predictions, list) and len(predictions) > 0)
+    )
 
-        combined_df = pd.concat(dfs, ignore_index=False)
+    if has_predictions:
+        predictions_path = output_dir / "predictions.parquet"
+
+        if isinstance(predictions, pd.DataFrame):
+            # Baseline model - predictions is already a DataFrame
+            combined_df = predictions.copy()
+            if "error" not in combined_df.columns:
+                combined_df["error"] = combined_df["y_pred"] - combined_df["y_true"]
+                combined_df["abs_error"] = np.abs(combined_df["error"])
+                combined_df["pct_error"] = (combined_df["error"] / combined_df["y_true"].replace(0, np.nan)) * 100
+        else:
+            # TFT model - predictions is a list of PredictionResult objects
+            dfs = []
+            for pred in predictions:
+                df = pred.to_dataframe()
+                df["error"] = df["y_pred"] - df["y_true"]
+                df["abs_error"] = np.abs(df["error"])
+                df["pct_error"] = (df["error"] / df["y_true"].replace(0, np.nan)) * 100
+                dfs.append(df)
+            combined_df = pd.concat(dfs, ignore_index=False)
+
         combined_df.to_parquet(predictions_path)
         print(f"  - predictions.parquet ({len(combined_df)} rows)")
 
@@ -570,8 +779,12 @@ def export_comprehensive_report(
         print(f"  - predictions.csv")
 
     # 4. Error analysis (JSON)
-    if predictions:
-        error_analysis = _compute_error_analysis(predictions)
+    if has_predictions:
+        if isinstance(predictions, pd.DataFrame):
+            # Compute error analysis directly from DataFrame for baseline
+            error_analysis = _compute_error_analysis_from_df(predictions)
+        else:
+            error_analysis = _compute_error_analysis(predictions)
         error_path = output_dir / "error_analysis.json"
         with open(error_path, "w") as f:
             json.dump(error_analysis, f, indent=2)
@@ -712,6 +925,99 @@ def _compute_error_analysis(predictions: list) -> dict:
         try:
             days = [t.dayofweek if hasattr(t, 'dayofweek') else pd.Timestamp(t).dayofweek for t in all_timestamps]
             days = np.array(days)
+            day_names = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+            for day_idx, day_name in enumerate(day_names):
+                mask = days == day_idx
+                if mask.any():
+                    analysis["by_day_of_week"][day_name] = {
+                        "mae": float(np.mean(abs_errors[mask])),
+                        "n_samples": int(mask.sum()),
+                    }
+        except Exception:
+            pass
+
+    return analysis
+
+
+def _compute_error_analysis_from_df(df: pd.DataFrame) -> dict:
+    """Compute error analysis from a DataFrame (for baseline models)."""
+    import numpy as np
+
+    analysis = {
+        "overall": {},
+        "by_series": {},
+        "by_split": {},
+        "by_hour": {},
+        "by_day_of_week": {},
+        "error_percentiles": {},
+    }
+
+    if df.empty:
+        return analysis
+
+    y_true = df["y_true"].values
+    y_pred = df["y_pred"].values
+    errors = y_pred - y_true
+    abs_errors = np.abs(errors)
+
+    # Overall statistics
+    analysis["overall"] = {
+        "n_samples": len(errors),
+        "bias": float(np.mean(errors)),
+        "mae": float(np.mean(abs_errors)),
+        "rmse": float(np.sqrt(np.mean(errors**2))),
+        "mape": float(np.mean(abs_errors / np.clip(np.abs(y_true), 1e-6, None)) * 100),
+        "error_std": float(np.std(errors)),
+        "max_error": float(np.max(abs_errors)),
+        "min_error": float(np.min(abs_errors)),
+    }
+
+    # Error percentiles
+    for p in [50, 75, 90, 95, 99]:
+        analysis["error_percentiles"][f"p{p}"] = float(np.percentile(abs_errors, p))
+
+    # By series (node)
+    if "node" in df.columns:
+        for node in df["node"].unique():
+            mask = df["node"] == node
+            node_errors = abs_errors[mask]
+            node_true = y_true[mask]
+            analysis["by_series"][node] = {
+                "n_samples": int(mask.sum()),
+                "mae": float(np.mean(node_errors)),
+                "rmse": float(np.sqrt(np.mean(errors[mask]**2))),
+                "mape": float(np.mean(node_errors / np.clip(np.abs(node_true), 1e-6, None)) * 100),
+            }
+
+    # By split
+    if "split" in df.columns:
+        for split in df["split"].unique():
+            mask = df["split"] == split
+            split_errors = abs_errors[mask]
+            analysis["by_split"][split] = {
+                "n_samples": int(mask.sum()),
+                "mae": float(np.mean(split_errors)),
+            }
+
+    # By hour (if timestamp available)
+    ts_col = "timestamp" if "timestamp" in df.columns else "Date_Time" if "Date_Time" in df.columns else None
+    if ts_col:
+        try:
+            hours = pd.to_datetime(df[ts_col]).dt.hour
+            for hour in range(24):
+                mask = hours == hour
+                if mask.any():
+                    analysis["by_hour"][str(hour)] = {
+                        "mae": float(np.mean(abs_errors[mask])),
+                        "n_samples": int(mask.sum()),
+                    }
+        except Exception:
+            pass
+
+    # By day of week
+    if ts_col:
+        try:
+            days = pd.to_datetime(df[ts_col]).dt.dayofweek
             day_names = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
             for day_idx, day_name in enumerate(day_names):
                 mask = days == day_idx

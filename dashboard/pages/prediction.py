@@ -483,7 +483,7 @@ layout = html.Div(
 
                             dcc.Interval(
                                 id="live-interval",
-                                interval=60 * 60 * 1000,  # 1 hour
+                                interval=60 * 1 * 1000,  # 1 hour
                                 n_intervals=0,
                             ),
 
@@ -585,7 +585,7 @@ layout = html.Div(
                                                 html.Div(
                                                     [
                                                         html.Span(style={"display": "inline-block", "width": "10px", "height": "10px", "minWidth": "10px", "minHeight": "10px", "borderRadius": "50%", "backgroundColor": "#4c78a8", "marginRight": "10px", "marginLeft": "21px", "marginTop": "4px", "flex": "0 0 auto"}),
-                                                        html.Span("Forecast Interval (q10–q90)", style={"lineHeight": "1.2"}),
+                                                        html.Span("Forecast Interval", style={"lineHeight": "1.2"}),
                                                     ],
                                                     style={"display": "flex", "alignItems": "flex-start", "marginBottom": "8px"},
                                                 ),

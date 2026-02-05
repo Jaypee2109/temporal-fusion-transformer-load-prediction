@@ -16,7 +16,9 @@ REPO_ROOT = Path(__file__).resolve().parents[2]   # pages/ -> dashboard/ -> ... 
 MLRUNS_DIR = REPO_ROOT / "mlruns"
 MLRUNS_DIR.mkdir(exist_ok=True)
 
-mlflow.set_tracking_uri(MLRUNS_DIR.as_uri())
+# Use SQLite database for tracking (matches CLI training)
+MLFLOW_DB = REPO_ROOT / "mlflow.db"
+mlflow.set_tracking_uri(f"sqlite:///{MLFLOW_DB}")
 
 dash.register_page(__name__, path="/model_comparison", name="Model Comparison")
 
@@ -48,13 +50,17 @@ def build_color_map(models):
 # =========================
 def _artifact_dir_from_uri(artifact_uri: str) -> Path:
     """
-    Convert MLflow file artifact URIs like:
-      file:/abs/path
-      file:///abs/path
-      file:C:\\path (Windows)
-    into a proper local Path.
+    Convert MLflow artifact URIs to a proper local Path.
+    Handles:
+      - Relative paths: ./mlruns/1/abc123/artifacts
+      - file:// URIs: file:/abs/path, file:///abs/path
+      - Windows paths: file:C:\\path
     """
     from urllib.parse import urlparse, unquote
+
+    # Handle relative paths (from SQLite backend with relative artifact_location)
+    if artifact_uri.startswith("./") or artifact_uri.startswith(".."):
+        return REPO_ROOT / artifact_uri
 
     u = urlparse(artifact_uri)
     if u.scheme != "file":
@@ -174,7 +180,8 @@ def _load_predictions_for_run(run) -> pd.DataFrame:
     paths = _list_artifact_paths_recursive(client, run_id, "")
 
     uri = run.info.artifact_uri
-    if not uri.startswith("file:"):
+    # Allow both file:// URIs and relative paths (from SQLite backend)
+    if not (uri.startswith("file:") or uri.startswith("./") or uri.startswith("..")):
         raise ValueError(f"Non-local artifact uri: {uri}")
     artifact_dir = _artifact_dir_from_uri(uri)
 
@@ -576,13 +583,44 @@ layout = html.Div(
 # Callbacks
 # =========================
 
+
 @callback(
     Output("mc-store", "data"),
     Input("mc-line", "id"),
 )
 def load_data(_):
+    # --- NEW: Hard fallback if mlruns folder is empty (no experiments/runs yet)
+    try:
+        has_anything = any(MLRUNS_DIR.iterdir())
+    except Exception:
+        has_anything = False
+
+    if not has_anything:
+        return {
+            "models": [],
+            "nodes": [],
+            "metrics": [],
+            "preds": [],
+            "color_map": {},
+            "error": "",
+            "no_runs": True,  # <- NEW
+        }
+
     try:
         models, nodes, metrics_df, preds_df = load_payload_from_mlflow(EXPERIMENT_NAME)
+
+        # --- NEW: If experiment exists but yields no runs
+        if (not models) and (metrics_df.empty) and (preds_df.empty):
+            return {
+                "models": [],
+                "nodes": [],
+                "metrics": [],
+                "preds": [],
+                "color_map": {},
+                "error": "",
+                "no_runs": True,  # <- NEW
+            }
+
         return {
             "models": models,
             "nodes": nodes,
@@ -590,9 +628,27 @@ def load_data(_):
             "preds": preds_df.to_dict("records"),
             "color_map": build_color_map(models),
             "error": "",
+            "no_runs": False,  # <- NEW
         }
+
+    except ValueError as e:
+        # --- NEW: Treat "experiment not found" as "no runs" (no crash UI)
+        msg = str(e)
+        if "not found" in msg.lower() and "mlflow experiment" in msg.lower():
+            return {
+                "models": [],
+                "nodes": [],
+                "metrics": [],
+                "preds": [],
+                "color_map": {},
+                "error": "",
+                "no_runs": True,
+            }
+        return {"models": [], "nodes": [], "metrics": [], "preds": [], "color_map": {}, "error": msg, "no_runs": False}
+
     except Exception as e:
-        return {"models": [], "nodes": [], "metrics": [], "preds": [], "color_map": {}, "error": str(e)}
+        return {"models": [], "nodes": [], "metrics": [], "preds": [], "color_map": {}, "error": str(e), "no_runs": False}
+
 
 
 @callback(
@@ -615,6 +671,14 @@ def update_figs(store, selected_models, selected_node):
     if store.get("error"):
         fig = empty_fig("Error", f"MLflow load error:\n{store['error']}")
         return fig, fig, fig, fig, fig, [], [], "Metric Comparison"
+    
+    if store.get("no_runs"):
+        msg = "Keine MLflow Runs vorhanden."
+        fig_line = empty_fig("Actual vs Forecast", msg)
+        fig_mae = empty_fig("MAE", msg)
+        fig_rmse = empty_fig("RMSE", msg)
+        fig_mape = empty_fig("MAPE", msg)
+        return fig_line, fig_mae, fig_rmse, fig_mape, [], [], "Metric Comparison"
 
     models = store.get("models", [])
     color_map = store.get("color_map", {})
@@ -655,8 +719,11 @@ def update_figs(store, selected_models, selected_node):
     ]
 
     if not models:
-        fig = empty_fig("No models", "No MLflow runs found in experiment.")
-        return fig, fig, fig, fig, fig, [], [], "Metric Comparison"
+        fig_line = empty_fig("Actual vs Forecast", "Keine MLflow Runs vorhanden.")
+        fig_mae = empty_fig("MAE", "Keine MLflow Runs vorhanden.")
+        fig_rmse = empty_fig("RMSE", "Keine MLflow Runs vorhanden.")
+        fig_mape = empty_fig("MAPE", "Keine MLflow Runs vorhanden.")
+        return fig_line, fig_mae, fig_rmse, fig_mape, [], [], "Metric Comparison - " + (selected_node or "")
 
     metrics_df = pd.DataFrame(store.get("metrics", []))
     preds_df = pd.DataFrame(store.get("preds", []))

@@ -1,1 +1,0 @@
-['hour_of_day', 'day_of_year', 'day_of_week', 'day_type', 'temperature_2m (°C)', 'cloud_cover (%)', 'wind_speed_100m (km/h)', 'weather_code', 'lag_1h', 'lag_24h', 'lag_168h', 'roll_mean_3h', 'roll_mean_6h', 'roll_mean_24h', 'roll_mean_168h', 'hour_sin', 'hour_cos', 'day_sin', 'day_cos']

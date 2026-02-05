@@ -723,6 +723,29 @@ def run_baseline_training(
         print(f"Metrics: {metrics}")
         print(f"Fit time: {fit_duration:.2f}s, Predict time: {predict_duration:.2f}s")
 
+        # Save predictions if comprehensive-eval is enabled
+        if getattr(args, 'comprehensive_eval', False):
+            import tempfile
+            import os
+
+            # Create predictions DataFrame
+            node_name = series_id.replace("_with_weather", "").replace("kWh_per_hour_", "")
+            predictions_df = pd.DataFrame({
+                "timestamp": y_test.index,
+                "y_true": y_test.values,
+                "y_pred": y_pred.values if hasattr(y_pred, 'values') else y_pred,
+                "node": node_name,
+                "model": model_name,
+                "split": "test",
+            })
+
+            # Save to MLflow
+            with tempfile.TemporaryDirectory() as tmpdir:
+                pred_path = os.path.join(tmpdir, "predictions.parquet")
+                predictions_df.to_parquet(pred_path, index=False)
+                mlflow.log_artifact(pred_path, artifact_path="predictions")
+                print(f"Predictions saved to MLflow ({len(predictions_df)} rows)")
+
         return {"metrics": metrics, "predictions": y_pred}
 
 
