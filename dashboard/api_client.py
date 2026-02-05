@@ -186,6 +186,20 @@ class ForecastClient:
         except requests.exceptions.RequestException as e:
             self._last_error = str(e)
             return None
+    
+    def get_live_forecasts(self) -> Optional[Dict]:
+        """
+        Get cached live 72h forecast windows for all stations.
+        """
+        try:
+            resp = requests.get(f"{self.base_url}/dashboard/live", timeout=self.timeout)
+            if resp.status_code == 200:
+                return resp.json()
+            self._last_error = f"HTTP {resp.status_code}: {resp.text[:200]}"
+            return {"error": self._last_error}
+        except requests.exceptions.RequestException as e:
+            self._last_error = str(e)
+            return {"error": str(e)}
 
 
 # Global client instance (lazy initialization)

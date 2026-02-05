@@ -1,0 +1,14 @@
+artifact_uri: file:///C:/Users/paulq/ai1/dsai-grp1/mlruns/743387449835605512/1d53ed566a074f7395232a2b10d94491/artifacts
+end_time: 1769538639409
+entry_point_name: ''
+experiment_id: '743387449835605512'
+lifecycle_stage: active
+run_id: 1d53ed566a074f7395232a2b10d94491
+run_name: TFT_node1_with_weather
+source_name: ''
+source_type: 4
+source_version: ''
+start_time: 1769538638348
+status: 3
+tags: []
+user_id: paulq

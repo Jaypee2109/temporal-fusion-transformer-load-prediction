@@ -1,0 +1,14 @@
+artifact_uri: file:///C:/Users/paulq/ai1/dsai-grp1/mlruns/743387449835605512/222f2f6872554e18902809a46ca692a0/artifacts
+end_time: 1769529171266
+entry_point_name: ''
+experiment_id: '743387449835605512'
+lifecycle_stage: active
+run_id: 222f2f6872554e18902809a46ca692a0
+run_name: TFT_Global
+source_name: ''
+source_type: 4
+source_version: ''
+start_time: 1769522936922
+status: 3
+tags: []
+user_id: paulq
