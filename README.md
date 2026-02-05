@@ -39,10 +39,12 @@ pip install -e .
 **Optional: GPU support** (for faster training):
 
 ```bash
+pip uninstall -y torch
+pip cache purge
 pip install torch --index-url https://download.pytorch.org/whl/cu121
 ```
 
-Adjust `cu121` to match your CUDA version (`cu118`, `cu124`, etc.). Check with `nvidia-smi`.
+The uninstall and cache purge are required because `pip install -e .` installs CPU-only PyTorch first. Adjust `cu121` to match your CUDA version (`cu118`, `cu124`, etc.). Check with `nvidia-smi`.
 
 ---
 
@@ -54,7 +56,7 @@ Adjust `cu121` to match your CUDA version (`cu118`, `cu124`, etc.). Check with `
 | 2    | `python -m timeseries_forecasting mlflow`                 | View results at http://localhost:5000        |
 | 3    | `python -m timeseries_forecasting evaluate --run-id <ID>` | Evaluate with rolling forecasts              |
 | 4    | `python -m timeseries_forecasting serve --run-id <ID>`    | Start inference API at http://localhost:8000 |
-| 5    | `python dashboard/app.py`                                 | Start dashboard at http://localhost:8050     |
+| 5    | `python -m timeseries_forecasting dashboard`              | Start dashboard at http://localhost:8050     |
 
 After training, note the **MLflow run ID** from console output (e.g., `7bcda47c87384298ba81866bd77a1e8e`).
 
@@ -71,6 +73,7 @@ All commands are available via `python -m timeseries_forecasting <command>`.
 | `train`      | Train a forecasting model                        | `--model {tft,arima,ets,rf,all}`, `--hidden-size`, `--learning-rate`      |
 | `evaluate`   | Re-evaluate a trained model                      | `--run-id`, `--calibrate-intervals`, `--target-coverage`, `--deduplicate` |
 | `serve`      | Start the FastAPI inference server               | `--run-id`, `--port`, `--host`                                            |
+| `dashboard`  | Start the Dash web dashboard                     | `--port` (default: 8050), `--host`, `--debug`                             |
 | `info`       | Show data or model information                   | `--data <path>` or `--run-id <id>`                                        |
 | `mlflow`     | Start MLflow UI                                  | `--port` (default: 5000)                                                  |
 
@@ -234,3 +237,27 @@ dsai-grp1/
 | [docs/CHANGELOG.md](docs/CHANGELOG.md)                       | Technical decisions, experiments, and bug fixes                 |
 | [docs/EVALUATION.md](docs/EVALUATION.md)                     | Detailed evaluation report for best model run                   |
 | [docs/PRODUCTION_INFERENCE.md](docs/PRODUCTION_INFERENCE.md) | API reference, dashboard guide, deployment                      |
+
+---
+
+## 10. Troubleshooting
+
+### CUDA / GPU Errors
+
+**Error:** `AssertionError: Torch not compiled with CUDA enabled`
+
+This occurs when loading a model checkpoint that was trained on GPU, but PyTorch is installed without CUDA support. Note that `pip install -e .` installs CPU-only PyTorch and will overwrite any existing CUDA installation.
+
+**Solution 1: Install CUDA-enabled PyTorch** (if you have an NVIDIA GPU)
+
+```bash
+pip uninstall -y torch
+pip cache purge
+pip install torch --index-url https://download.pytorch.org/whl/cu121
+```
+
+Adjust `cu121` to match your CUDA version. Check with `nvidia-smi`.
+
+**Solution 2: CPU-only** (no GPU required)
+
+The code automatically falls back to CPU if CUDA is unavailable. If you still encounter issues, ensure you have the latest code version which includes robust CPU fallback handling.

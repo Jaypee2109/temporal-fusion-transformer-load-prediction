@@ -121,6 +121,25 @@ on a single series specified by --series.
         help="Disable fair mode (use lag features) for RF",
     )
 
+    # Evaluation options
+    eval_group = parser.add_argument_group("Evaluation options")
+    eval_group.add_argument(
+        "--comprehensive-eval",
+        action="store_true",
+        help="Run comprehensive evaluation after training and log artifacts to MLflow (predictions, error analysis, metrics)",
+    )
+    eval_group.add_argument(
+        "--calibrate-intervals",
+        action="store_true",
+        help="Apply conformal calibration during comprehensive evaluation (requires --comprehensive-eval)",
+    )
+    eval_group.add_argument(
+        "--target-coverage",
+        type=float,
+        default=0.90,
+        help="Target coverage for conformal calibration (default: 0.90)",
+    )
+
 
 def run(args):
     """Execute the train command."""

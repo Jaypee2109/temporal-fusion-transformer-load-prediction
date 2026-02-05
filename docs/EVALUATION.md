@@ -87,6 +87,8 @@
 | **node3_with_weather** | 6.67 | 8.66 | 8.22% | -2.50 | 72.2% |
 | **Average** | **8.35** | **10.13** | **9.87%** | +0.32 | 47.5% |
 
+**Why node3 performs best**: Node3 has the strongest weather-consumption correlation (r=-0.44), allowing TFT to leverage temperature as a covariate. Node1 has stronger pure seasonality but weaker weather dependence, so TFT's advantage is smaller there. See [PROJECT_REPORT.md Section 8.5](PROJECT_REPORT.md#85-baseline-comparison) for the inverse pattern observed with baseline models.
+
 ### 3.1 Per-Station Detailed Metrics
 
 #### Node 1 (Highest Error)

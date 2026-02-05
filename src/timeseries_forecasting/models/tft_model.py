@@ -849,13 +849,47 @@ class TFTForecaster(BaseForecaster):
 
         checkpoint_path = checkpoint_files[0]
 
-        # Determine device - use GPU if available, otherwise CPU
-        map_location = "cuda" if torch.cuda.is_available() else "cpu"
+        # weights_only=False required for PyTorch 2.6+ compatibility
+        # (pytorch_forecasting encoders need to be unpickled)
+        # Try GPU first, fall back to CPU if CUDA is not properly available
+        def _load_on_cpu():
+            """Load model on CPU with comprehensive CUDA bypass for torchmetrics."""
+            # torchmetrics.Metric._apply creates tensors on self.device (saved as "cuda")
+            # before conversion. We must intercept torch.zeros to redirect cuda->cpu.
+            original_zeros = torch.zeros
+            original_cuda_available = torch.cuda.is_available
 
-        forecaster.model = TemporalFusionTransformer.load_from_checkpoint(
-            str(checkpoint_path),
-            map_location=map_location,
-        )
+            def cpu_zeros(*args, device=None, **kwargs):
+                if device is not None and "cuda" in str(device):
+                    device = "cpu"
+                return original_zeros(*args, device=device, **kwargs)
+
+            torch.zeros = cpu_zeros
+            torch.cuda.is_available = lambda: False
+            try:
+                model = TemporalFusionTransformer.load_from_checkpoint(
+                    str(checkpoint_path),
+                    map_location=torch.device("cpu"),
+                    weights_only=False,
+                )
+                return model
+            finally:
+                torch.zeros = original_zeros
+                torch.cuda.is_available = original_cuda_available
+
+        try:
+            if torch.cuda.is_available():
+                forecaster.model = TemporalFusionTransformer.load_from_checkpoint(
+                    str(checkpoint_path),
+                    map_location="cuda",
+                    weights_only=False,
+                )
+            else:
+                raise RuntimeError("CUDA not available")
+        except (RuntimeError, AssertionError) as e:
+            # CUDA may report as available but fail (e.g., PyTorch built without CUDA)
+            print(f"GPU loading failed ({e}), falling back to CPU")
+            forecaster.model = _load_on_cpu()
         forecaster.model.eval()
 
         forecaster.best_model_path = str(checkpoint_path)
