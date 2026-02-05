@@ -576,13 +576,44 @@ layout = html.Div(
 # Callbacks
 # =========================
 
+
 @callback(
     Output("mc-store", "data"),
     Input("mc-line", "id"),
 )
 def load_data(_):
+    # --- NEW: Hard fallback if mlruns folder is empty (no experiments/runs yet)
+    try:
+        has_anything = any(MLRUNS_DIR.iterdir())
+    except Exception:
+        has_anything = False
+
+    if not has_anything:
+        return {
+            "models": [],
+            "nodes": [],
+            "metrics": [],
+            "preds": [],
+            "color_map": {},
+            "error": "",
+            "no_runs": True,  # <- NEW
+        }
+
     try:
         models, nodes, metrics_df, preds_df = load_payload_from_mlflow(EXPERIMENT_NAME)
+
+        # --- NEW: If experiment exists but yields no runs
+        if (not models) and (metrics_df.empty) and (preds_df.empty):
+            return {
+                "models": [],
+                "nodes": [],
+                "metrics": [],
+                "preds": [],
+                "color_map": {},
+                "error": "",
+                "no_runs": True,  # <- NEW
+            }
+
         return {
             "models": models,
             "nodes": nodes,
@@ -590,9 +621,27 @@ def load_data(_):
             "preds": preds_df.to_dict("records"),
             "color_map": build_color_map(models),
             "error": "",
+            "no_runs": False,  # <- NEW
         }
+
+    except ValueError as e:
+        # --- NEW: Treat "experiment not found" as "no runs" (no crash UI)
+        msg = str(e)
+        if "not found" in msg.lower() and "mlflow experiment" in msg.lower():
+            return {
+                "models": [],
+                "nodes": [],
+                "metrics": [],
+                "preds": [],
+                "color_map": {},
+                "error": "",
+                "no_runs": True,
+            }
+        return {"models": [], "nodes": [], "metrics": [], "preds": [], "color_map": {}, "error": msg, "no_runs": False}
+
     except Exception as e:
-        return {"models": [], "nodes": [], "metrics": [], "preds": [], "color_map": {}, "error": str(e)}
+        return {"models": [], "nodes": [], "metrics": [], "preds": [], "color_map": {}, "error": str(e), "no_runs": False}
+
 
 
 @callback(
@@ -615,6 +664,14 @@ def update_figs(store, selected_models, selected_node):
     if store.get("error"):
         fig = empty_fig("Error", f"MLflow load error:\n{store['error']}")
         return fig, fig, fig, fig, fig, [], [], "Metric Comparison"
+    
+    if store.get("no_runs"):
+        msg = "Keine MLflow Runs vorhanden."
+        fig_line = empty_fig("Actual vs Forecast", msg)
+        fig_mae = empty_fig("MAE", msg)
+        fig_rmse = empty_fig("RMSE", msg)
+        fig_mape = empty_fig("MAPE", msg)
+        return fig_line, fig_mae, fig_rmse, fig_mape, [], [], "Metric Comparison"
 
     models = store.get("models", [])
     color_map = store.get("color_map", {})
@@ -655,8 +712,11 @@ def update_figs(store, selected_models, selected_node):
     ]
 
     if not models:
-        fig = empty_fig("No models", "No MLflow runs found in experiment.")
-        return fig, fig, fig, fig, fig, [], [], "Metric Comparison"
+        fig_line = empty_fig("Actual vs Forecast", "Keine MLflow Runs vorhanden.")
+        fig_mae = empty_fig("MAE", "Keine MLflow Runs vorhanden.")
+        fig_rmse = empty_fig("RMSE", "Keine MLflow Runs vorhanden.")
+        fig_mape = empty_fig("MAPE", "Keine MLflow Runs vorhanden.")
+        return fig_line, fig_mae, fig_rmse, fig_mape, [], [], "Metric Comparison - " + (selected_node or "")
 
     metrics_df = pd.DataFrame(store.get("metrics", []))
     preds_df = pd.DataFrame(store.get("preds", []))
