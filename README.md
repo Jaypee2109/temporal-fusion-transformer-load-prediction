@@ -234,3 +234,27 @@ dsai-grp1/
 | [docs/CHANGELOG.md](docs/CHANGELOG.md)                       | Technical decisions, experiments, and bug fixes                 |
 | [docs/EVALUATION.md](docs/EVALUATION.md)                     | Detailed evaluation report for best model run                   |
 | [docs/PRODUCTION_INFERENCE.md](docs/PRODUCTION_INFERENCE.md) | API reference, dashboard guide, deployment                      |
+
+---
+
+## 10. Troubleshooting
+
+### CUDA / GPU Errors
+
+**Error:** `AssertionError: Torch not compiled with CUDA enabled`
+
+This occurs when loading a model checkpoint that was trained on GPU, but PyTorch is installed without CUDA support.
+
+**Solution 1: Install CUDA-enabled PyTorch** (if you have an NVIDIA GPU)
+
+```bash
+pip uninstall -y torch
+pip cache purge
+pip install torch --index-url https://download.pytorch.org/whl/cu121
+```
+
+Adjust `cu121` to match your CUDA version. Check with `nvidia-smi`.
+
+**Solution 2: CPU-only** (no GPU required)
+
+The code automatically falls back to CPU if CUDA is unavailable. If you still encounter issues, ensure you have the latest code version which includes robust CPU fallback handling.

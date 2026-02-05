@@ -850,12 +850,33 @@ class TFTForecaster(BaseForecaster):
         checkpoint_path = checkpoint_files[0]
 
         # Determine device - use GPU if available, otherwise CPU
-        map_location = "cuda" if torch.cuda.is_available() else "cpu"
+        # Force CPU if CUDA is not available to avoid torchmetrics CUDA errors
+        if torch.cuda.is_available():
+            map_location = "cuda"
+            device = torch.device("cuda")
+        else:
+            map_location = "cpu"
+            device = torch.device("cpu")
+            # Explicitly disable CUDA to prevent torchmetrics from trying to use it
+            torch.cuda.is_available = lambda: False
 
-        forecaster.model = TemporalFusionTransformer.load_from_checkpoint(
-            str(checkpoint_path),
-            map_location=map_location,
-        )
+        try:
+            forecaster.model = TemporalFusionTransformer.load_from_checkpoint(
+                str(checkpoint_path),
+                map_location=map_location,
+            )
+        except AssertionError as e:
+            if "CUDA" in str(e):
+                # Fallback: force CPU loading if CUDA assertion fails
+                print("CUDA not available, forcing CPU mode...")
+                forecaster.model = TemporalFusionTransformer.load_from_checkpoint(
+                    str(checkpoint_path),
+                    map_location="cpu",
+                )
+            else:
+                raise
+
+        forecaster.model = forecaster.model.to(device)
         forecaster.model.eval()
 
         forecaster.best_model_path = str(checkpoint_path)
