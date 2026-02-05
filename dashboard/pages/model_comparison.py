@@ -28,9 +28,9 @@ EXPERIMENT_NAME = "Load_Forecasting"
 PRED_ARTIFACT_CSV = "predictions/predictions.csv"
 PRED_PARQUET = "predictions/predictions.parquet"
 
-# Time window to display
-PLOT_START = pd.Timestamp("2021-10-22 01:00:00")
-PLOT_END = pd.Timestamp("2021-10-25 00:00:00")
+# Time window to display (use start of test set to show SARIMA before convergence)
+PLOT_START = pd.Timestamp("2021-04-13 04:00:00")
+PLOT_END = pd.Timestamp("2021-04-16 04:00:00")
 
 
 # =========================
