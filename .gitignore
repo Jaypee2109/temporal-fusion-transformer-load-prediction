@@ -42,3 +42,10 @@ _old_mlruns_backup/
 mlflow.db
 src/mlflow.db
 
+# --- Generated evaluation reports ---
+evaluation_report/
+figures/
+reports/evaluations/
+reports/figures/
+reports/*.html
+

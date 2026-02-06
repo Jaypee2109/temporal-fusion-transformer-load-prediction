@@ -607,10 +607,10 @@ The evaluation framework analyzes performance across multiple dimensions:
 #### Node Characteristics Explaining Performance
 
 | Node  | CV (variability) | Weekly ACF | Temp Correlation | Weather Dependence |
-|-------|------------------|------------|------------------|-------------------|
-| node1 | 28% (lowest)     | 0.915      | -0.215           | Weak              |
-| node2 | 34%              | 0.912      | -0.232           | Moderate          |
-| node3 | 36% (highest)    | 0.854      | -0.443           | Strong            |
+| ----- | ---------------- | ---------- | ---------------- | ------------------ |
+| node1 | 28% (lowest)     | 0.915      | -0.215           | Weak               |
+| node2 | 34%              | 0.912      | -0.232           | Moderate           |
+| node3 | 36% (highest)    | 0.854      | -0.443           | Strong             |
 
 **Key insight**: TFT excels on node3 because it can leverage the strong weather-consumption relationship (r=-0.44). Node1 has the strongest pure seasonality (ACF=0.915) but weak weather dependence, so TFT's covariate modeling provides less advantage there. This pattern is **inverted** for baseline models (see Section 8.5).
 
@@ -661,12 +661,13 @@ The evaluation framework analyzes performance across multiple dimensions:
 An interesting finding is that baseline models show the **opposite** performance pattern across nodes compared to TFT:
 
 | Node  | TFT MAPE | SARIMA MAPE | Why?                                    |
-|-------|----------|-------------|-----------------------------------------|
+| ----- | -------- | ----------- | --------------------------------------- |
 | node1 | 9.15%    | ~23%        | Strong seasonality → SARIMA competitive |
 | node2 | 8.26%    | ~26%        | Moderate patterns                       |
 | node3 | 8.24%    | ~28%        | Weather-dependent → baselines struggle  |
 
 **Explanation**:
+
 - **Baseline models (SARIMA, ETS)** can only capture seasonal patterns; they cannot use weather covariates
 - **Node1** has the strongest seasonality (ACF=0.915) and weakest weather dependence → baselines perform relatively well
 - **Node3** has weaker seasonality but strong weather dependence (r=-0.44) → baselines miss the temperature signal entirely, while TFT captures it
