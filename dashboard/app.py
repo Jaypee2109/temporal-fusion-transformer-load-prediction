@@ -20,10 +20,10 @@ def Navbar():
 
     return dbc.Navbar(
         html.Div([
-            # LEFT: Titel
+            # Left: Titel
             dbc.NavbarBrand("Electricity Load Forecast", class_name="ms-left px-3"),
 
-            # RIGHT: NavLinks
+            # Right: NavLinks
             dbc.Nav(nav_links, pills=True, className="ms-auto d-flex px-3")
         ],
         className="d-flex w-75 align-items-center mx-auto"),
@@ -35,7 +35,7 @@ def Navbar():
 
 app.layout = dbc.Container([
     Navbar(),
-    html.Div(dash.page_container)  # Inhalt darf Padding haben
+    html.Div(dash.page_container)
 ], className="m-0 p-0", fluid=True)
 
 

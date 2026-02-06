@@ -84,12 +84,13 @@ layout = html.Div([
                                             style={"flex": "1 1 0", "height": "auto"},
                                         ),
                                     ],
+                                    className="dark-scroll",
                                     style={
                                         "display": "flex",
                                         "flexDirection": "column",
                                         "gap": "1rem",
-                                        # sets a stable total height so cards can be equal-height
                                         "height": "62vh",
+                                        "overflowY": "auto",
                                     },
                                 ),
                                 
@@ -156,12 +157,14 @@ layout = html.Div([
                                                 style={"flex": "1 1 0", "height": "auto"},
                                             ),
                                         ],
+                                        className="dark-scroll",
                                         width=6,
                                         style={
                                             "display": "flex",
                                             "flexDirection": "column",
                                             "gap": "1rem",
                                             "height": "51vh",
+                                            "overflowY": "auto",
                                         },  
                                     ),
 
@@ -188,7 +191,7 @@ layout = html.Div([
                                 ],
                                 className="g-3 align-items-stretch",
                             ),
-                            style={"height": "54vh"},
+                            style={"height": "54vh",},
                         ),
                     ],
                     fluid=True,
@@ -274,7 +277,14 @@ layout = html.Div([
     Input("dataset-tabs", "value")
 )
 def update_graph(selected_tab):
-    # Use absolute paths for robustness (works regardless of cwd)
+    """
+    Dash callback that updates the dataset overview line chart for the selected station tab
+
+    :param selected_tab: Selected tab value identifying the station
+    :type selected_tab: str
+    :return: Plotly figure showing the electricity load time series for the selected station
+    :rtype: plotly.graph_objects.Figure
+    """
     path_map = {
         "trafo1": DATA_DIR / "kWh_per_hour_node1.csv",
         "trafo2": DATA_DIR / "kWh_per_hour_node2.csv",

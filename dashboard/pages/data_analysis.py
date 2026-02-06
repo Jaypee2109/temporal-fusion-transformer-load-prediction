@@ -9,10 +9,18 @@ import numpy as np
 dash.register_page(__name__, path="/analysis", name="Analysis")
 
 
-# =========================
 # Data loading
-# =========================
 def load_dataset(path, station_name):
+    """
+    Loads a station CSV dataset
+
+    :param path: Path to the CSV file
+    :type path: str
+    :param station_name: Display name of the station 
+    :type station_name: str
+    :return: Prepared dataframe
+    :rtype: pd.DataFrame
+    """
     df = pd.read_csv(path)
     df["Date_Time"] = pd.to_datetime(df["Date_Time"])
     df["station"] = station_name
@@ -38,10 +46,17 @@ calendar_map = {0: "Workday", 1: "Weekend", 2: "Pre-Holiday", 3: "Holiday"}
 weather_map = {0: "Dry", 1: "Rain", 2: "Snow"}
 
 
-# =========================
-# Colors (stable per station)
-# =========================
+
+# Colors 
 def build_color_map(stations):
+    """
+    Builds a stable mapping from station name to color
+
+    :param stations: Iterable of station names
+    :type stations: Any
+    :return: Dict mapping station name -> color string
+    :rtype: dict
+    """
     palette = px.colors.qualitative.Plotly
     return {s: palette[i % len(palette)] for i, s in enumerate(stations)}
 
@@ -49,18 +64,26 @@ def build_color_map(stations):
 STATION_COLOR_MAP = build_color_map(STATIONS)
 
 
-# =========================
+
 # CI helpers (daily aggregation)
-# =========================
-def _t_crit_95(n: int) -> float:
+def _t_crit_975(n: int) -> float:
+    """
+    Returns an approximate two-sided t critical value for a 97.5\% confidence interval
+
+    :param n: Sample size used to compute df = n - 1
+    :type n: int
+    :return: t critical value for 97.5\% CI (NaN if n <= 1)
+    :rtype: float
+    """
     if n <= 1:
         return np.nan
+    # Students t distribution
     t_table = {
         1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571, 6: 2.447, 7: 2.365, 8: 2.306, 9: 2.262, 10: 2.228,
         11: 2.201, 12: 2.179, 13: 2.160, 14: 2.145, 15: 2.131, 16: 2.120, 17: 2.110, 18: 2.101, 19: 2.093, 20: 2.086,
         25: 2.060, 30: 2.042, 40: 2.021, 60: 2.000, 120: 1.980,
     }
-    df_ = n - 1
+    df_ = n - 1 
     keys = sorted(t_table.keys())
     k = None
     for kk in keys:
@@ -72,7 +95,15 @@ def _t_crit_95(n: int) -> float:
     return t_table[k]
 
 
-def mean_ci95(series: pd.Series):
+def mean_ci975(series: pd.Series):
+    """
+    Computes mean and 97.5\% confidence interval for a numeric series
+
+    :param series: Input series of values.
+    :type series: pd.Series
+    :return: Tuple (mean, ci_low, ci_high, n) where n is the number of valid samples
+    :rtype: tuple
+    """
     s = pd.to_numeric(series, errors="coerce").dropna()
     n = int(s.shape[0])
     if n == 0:
@@ -84,12 +115,20 @@ def mean_ci95(series: pd.Series):
     m = float(s.mean())
     std = float(s.std(ddof=1))
     sem = std / np.sqrt(n)
-    t = _t_crit_95(n)
+    t = _t_crit_975(n)
     half = float(t * sem) if np.isfinite(t) else float(1.96 * sem)
     return m, m - half, m + half, n
 
 
 def calendar_daily_ci(data: pd.DataFrame) -> pd.DataFrame:
+    """
+    Aggregates daily consumption per calendar category and computes 97.5\% CI across days
+
+    :param data: Input dataframe containing at least [\'kWh\', \'Tag_Typ\', \'station\', \'date\']
+    :type data: pd.DataFrame
+    :return: Dataframe with columns station, Tag_Typ, mean, ci_low, ci_high, n_days and Calendar
+    :rtype: pd.DataFrame
+    """
     tmp = data.copy()
     tmp = tmp.dropna(subset=["kWh", "Tag_Typ", "station", "date"])
 
@@ -101,7 +140,7 @@ def calendar_daily_ci(data: pd.DataFrame) -> pd.DataFrame:
 
     rows = []
     for (st, tag), g in daily.groupby(["station", "Tag_Typ"]):
-        m, lo, hi, n = mean_ci95(g["daily_mean_kWh"])
+        m, lo, hi, n = mean_ci975(g["daily_mean_kWh"])
         rows.append({"station": st, "Tag_Typ": tag, "mean": m, "ci_low": lo, "ci_high": hi, "n_days": n})
 
     out = pd.DataFrame(rows)
@@ -110,6 +149,14 @@ def calendar_daily_ci(data: pd.DataFrame) -> pd.DataFrame:
 
 
 def weather_daily_ci(data: pd.DataFrame) -> pd.DataFrame:
+    """
+    Aggregates daily consumption per weather category and computes 97.5\% CI across days
+
+    :param data: Input dataframe containing at least [\'kWh\', \'Wetter\', \'station\', \'date\'].
+    :type data: pd.DataFrame
+    :return: Dataframe with columns station, Wetter, mean, ci_low, ci_high, n_days and Weather
+    :rtype: pd.DataFrame
+    """
     tmp = data.copy()
     tmp = tmp.dropna(subset=["kWh", "Wetter", "station", "date"])
 
@@ -121,7 +168,7 @@ def weather_daily_ci(data: pd.DataFrame) -> pd.DataFrame:
 
     rows = []
     for (st, wet), g in daily.groupby(["station", "Wetter"]):
-        m, lo, hi, n = mean_ci95(g["daily_mean_kWh"])
+        m, lo, hi, n = mean_ci975(g["daily_mean_kWh"])
         rows.append({"station": st, "Wetter": wet, "mean": m, "ci_low": lo, "ci_high": hi, "n_days": n})
 
     out = pd.DataFrame(rows)
@@ -129,16 +176,32 @@ def weather_daily_ci(data: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-# =========================
 # Helpers (UI)
-# =========================
 def enforce_min_one(selected):
+    """
+    Enforces that at least one station is selected in a checklist
+
+    If selection is empty/falsy, defaults to the first station in STATIONS
+
+    :param selected: Current checklist selection
+    :type selected: Any
+    :return: Non-empty list of selected station names
+    :rtype: list
+    """
     if not selected or len(selected) == 0:
         return [STATIONS[0]]
     return selected
 
 
 def station_checklist(checklist_id):
+    """
+    Builds a station checklist component with colored dots
+
+    :param checklist_id: Dash component id for the checklist
+    :type checklist_id: str
+    :return: Dash dcc.Checklist configured for station selection
+    :rtype: dash.dcc.Checklist
+    """
     options = [
         {
             "label": html.Span(
@@ -174,8 +237,18 @@ def station_checklist(checklist_id):
 
 def analysis_panel(title: str, checklist_component, full_height_css: str):
     """
-    Checklist panel with fixed height so it matches the left chart block.
-    The checklist area scrolls if needed.
+    Creates a checklist panel with fixed height so it matches the left chart block
+
+    The checklist area scrolls if needed
+
+    :param title: Panel title shown above the checklist
+    :type title: str
+    :param checklist_component: Checklist UI component to embed
+    :type checklist_component: Any
+    :param full_height_css: CSS height string
+    :type full_height_css: str
+    :return: dbc.Container containing the title + scrollable checklist
+    :rtype: dash_bootstrap_components.Container
     """
     return dbc.Container(
         [
@@ -185,7 +258,7 @@ def analysis_panel(title: str, checklist_component, full_height_css: str):
                 style={
                     "overflowY": "auto",
                     "flex": "1 1 auto",
-                    "minHeight": 0,  # important for proper scrolling inside flex
+                    "minHeight": 0,  
                 },
             ),
         ],
@@ -211,20 +284,35 @@ def template_chart_block(
     tabs_height_px: int = 48,
 ):
     """
-    Apply your template layout so that:
-    - The checklist column is exactly as high as the chart area.
-    - If tabs exist, checklist height = (tabs height + graph height).
-    - If no tabs, checklist height = (graph height).
+    Builds a standard chart + checklist row
+
+    Layout rules:
+      - Left column: optional tabs + graph 
+      - Right column: checklist panel with the same total height as the left column
+      - If tabs exist: checklist height = tabs_height + graph_height
+      - If no tabs: checklist height = graph_height
+
+    :param graph_id: Dash id for the dcc.Graph component
+    :type graph_id: str
+    :param checklist_id: Dash id for the station checklist
+    :type checklist_id: str
+    :param checklist_title: Title shown above the checklist panel
+    :type checklist_title: str
+    :param tabs_component: Optional tabs component to render above the graph
+    :type tabs_component: Any
+    :param graph_height_px: Height of the graph area in pixels
+    :type graph_height_px: int
+    :param tabs_height_px: Height of the tabs area in pixels (optional)
+    :type tabs_height_px: int
+    :return: dbc.Row containing the chart block and the checklist panel
+    :rtype: dash_bootstrap_components.Row
     """
     has_tabs = tabs_component is not None
     total_h = graph_height_px + (tabs_height_px if has_tabs else 0)
     full_height_css = f"{total_h}px"
 
-    # LEFT: Tabs (optional) + Graph inside a fixed-height wrapper
     left_children = []
     if has_tabs:
-        # Tabs should have a stable height
-        # (Your tab styles already set height to 48px in most places)
         left_children.append(
             html.Div(
                 tabs_component,
@@ -246,11 +334,10 @@ def template_chart_block(
         style={
             "borderRadius": "3px",
             "overflow": "hidden",
-            "height": full_height_css,  # forces the wrapper to exact same height
+            "height": full_height_css, 
         },
     )
 
-    # RIGHT: Checklist panel with exact same height
     right = analysis_panel(
         checklist_title,
         station_checklist(checklist_id),
@@ -267,6 +354,18 @@ def template_chart_block(
 
 
 def weather_dependency_plot(data, xcol, xlabel):
+    """
+    Plot average consumption as a function of a weather variable (binned)
+
+    :param data: Input dataframe containing at least [xcol, \'kWh\', \'station\']
+    :type data: pd.DataFrame
+    :param xcol: Column name of the weather feature to analyze
+    :type xcol: str
+    :param xlabel: Label to show on the x-axis and in the title
+    :type xlabel: str
+    :return: Plotly line chart figure of binned feature midpoint vs mean kWh
+    :rtype: plotly.graph_objects.Figure
+    """
     temp = data.copy()
     temp = temp.dropna(subset=[xcol, "kWh", "station"])
     temp["bin"] = pd.cut(temp[xcol], bins=20)
@@ -288,14 +387,10 @@ def weather_dependency_plot(data, xcol, xlabel):
     return fig
 
 
-# =========================
 # Layout
-# =========================
 layout = html.Div(
     [
-        # =========================
-        # Calendar Feature Analysis (no tabs -> checklist height == graph height)
-        # =========================
+        # Calendar Feature Analysis
         dbc.Row(
             [
                 dbc.Col(
@@ -325,9 +420,7 @@ layout = html.Div(
             ]
         ),
 
-        # =========================
-        # Weather Feature Analysis (no tabs -> checklist height == graph height)
-        # =========================
+        # Weather Feature Analysis
         dbc.Row(
             [
                 dbc.Col(
@@ -382,9 +475,7 @@ layout = html.Div(
             ]
         ),
 
-        # =========================
-        # Rolling Mean Analysis (tabs -> checklist height == tabs + graph)
-        # =========================
+        # Rolling Mean Analysis
         dbc.Row(
             [
                 dbc.Col(
@@ -456,16 +547,24 @@ layout = html.Div(
 )
 
 
-# =========================
 # Callbacks
-# =========================
-
 @callback(
     Output("calendar-graph", "figure"),
     Output("calendar-stations", "value"),
     Input("calendar-stations", "value"),
 )
 def calendar_graph(selected_stations):
+    """
+    Dash callback that builds the calendar-category bar chart with 97.5% CI across days
+
+    Uses calendar_daily_ci() to compute daily-mean aggregation and CI per
+    (station, calendar category) and ensures at least one station is selected
+
+    :param selected_stations: Selected station names from the calendar checklist
+    :type selected_stations: list
+    :return: Tuple (figure, selected_stations) matching callback Outputs
+    :rtype: tuple
+    """
     selected_stations = enforce_min_one(selected_stations)
     selected_stations = sorted(selected_stations, key=lambda s: STATIONS.index(s))
 
@@ -522,6 +621,17 @@ def calendar_graph(selected_stations):
     Input("temp-stations", "value"),
 )
 def temp_graph(selected_stations):
+    """
+    Dash callback that plots the binned temperature dependency of average consumption
+
+    Ensures at least one station is selected and uses weather_dependency_plot()
+    with the temperature feature
+
+    :param selected_stations: Selected station names from the temperature checklist
+    :type selected_stations: list
+    :return: Tuple (figure, selected_stations) matching callback Outputs
+    :rtype: tuple
+    """
     selected_stations = enforce_min_one(selected_stations)
     temp_df = df[df["station"].isin(selected_stations)]
     fig = weather_dependency_plot(temp_df, "temperature_2m (°C)", "Temperature (°C)")
@@ -534,6 +644,17 @@ def temp_graph(selected_stations):
     Input("cloud-stations", "value"),
 )
 def cloud_graph(selected_stations):
+    """
+    Dash callback thats plot the binned cloud cover dependency of average consumption
+
+    Ensures at least one station is selected and uses weather_dependency_plot()
+    with the cloud cover feature
+
+    :param selected_stations: Selected station names from the cloud checklist
+    :type selected_stations: list
+    :return: Tuple (figure, selected_stations) matching callback Outputs    
+    :rtype: tuple
+    """
     selected_stations = enforce_min_one(selected_stations)
     temp_df = df[df["station"].isin(selected_stations)]
     fig = weather_dependency_plot(temp_df, "cloud_cover (%)", "Cloud Cover (%)")
@@ -546,6 +667,17 @@ def cloud_graph(selected_stations):
     Input("wind-stations", "value"),
 )
 def wind_graph(selected_stations):
+    """
+    Dash callback that plots the binned wind speed dependency of average consumption
+
+    Ensures at least one station is selected and uses weather_dependency_plot()
+    with the wind speed feature
+
+    :param selected_stations: Selected station names from the wind checklist
+    :type selected_stations: list
+    :return: Tuple (figure, selected_stations) matching callback Outputs
+    :rtype: tuple
+    """
     selected_stations = enforce_min_one(selected_stations)
     temp_df = df[df["station"].isin(selected_stations)]
     fig = weather_dependency_plot(temp_df, "wind_speed_100m (km/h)", "Wind Speed (km/h)")
@@ -558,6 +690,17 @@ def wind_graph(selected_stations):
     Input("weather-category-stations", "value"),
 )
 def weather_category_plot(selected_stations):
+    """
+    Dash callback that builds the weather-category bar chart with 97.5% CI across days
+
+    Uses weather_daily_ci() to compute daily-mean aggregation and CI per
+    (station, weather category) and ensures at least one station is selected
+
+    :param selected_stations: Selected station names from the weather category checklist
+    :type selected_stations: list
+    :return: Tuple (figure, selected_stations) matching callback Outputs
+    :rtype: tuple
+    """
     selected_stations = enforce_min_one(selected_stations)
     selected_stations = sorted(selected_stations, key=lambda s: STATIONS.index(s))
 
@@ -615,6 +758,19 @@ def weather_category_plot(selected_stations):
     Input("rolling-stations", "value"),
 )
 def update_rolling(tab_value, selected_stations):
+    """
+    Dash callback that updates the rolling mean line chart based on selected window and stations
+
+    Uses the selected rolling mean column as y-axis and filters by the
+    selected stations and ensures at least one station is selected
+
+    :param tab_value: Rolling mean column name selected by tabs
+    :type tab_value: str
+    :param selected_stations: Selected station names from the rolling checklist
+    :type selected_stations: list
+    :return: Tuple (figure, selected_stations) matching callback Outputs
+    :rtype: tuple
+    """
     selected_stations = enforce_min_one(selected_stations)
     selected_stations = sorted(selected_stations, key=lambda s: STATIONS.index(s))
 

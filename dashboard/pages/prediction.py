@@ -14,9 +14,8 @@ from api_client import get_client
 
 dash.register_page(__name__, path="/prediction", name="Prediction")
 
-# =========================
+
 # CONFIG
-# =========================
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = REPO_ROOT / "dashboard" / "data"
 
@@ -26,9 +25,9 @@ NODE_FILES = {
     3: DATA_DIR / "node3_with_weather.csv",
 }
 
-# Fallback window (only used if API doesn't return forecast_start/end)
+# Fallback window 
 PRED_START = pd.Timestamp("2021-10-22 00:00:00")
-PRED_END = pd.Timestamp("2021-10-24 23:00:00")  # inclusive (72 points)
+PRED_END = pd.Timestamp("2021-10-24 23:00:00")  
 
 calendar_map = {0: "Workday", 1: "Weekend", 2: "Pre-Holiday", 3: "Holiday"}
 weather_map = {0: "Dry", 1: "Rain", 2: "Snow"}
@@ -41,28 +40,23 @@ SERIES_MAP = {
 }
 
 
-# =========================
+
 # Load & Prep
-# =========================
 def load_history(station_id: int) -> pd.DataFrame:
-    """Load historical data for a station, with graceful error handling."""
-    file_path = NODE_FILES[station_id]
-
-    if not file_path.exists():
-        print(f"Warning: Data file not found: {file_path}")
-        # Return empty DataFrame with expected columns
-        return pd.DataFrame(columns=["Date_Time", "kWh", "date", "hour", "month"])
-
-    try:
-        df = pd.read_csv(file_path)
-        df["Date_Time"] = pd.to_datetime(df["Date_Time"])
-        df["date"] = df["Date_Time"].dt.date
-        df["hour"] = df["Date_Time"].dt.hour
-        df["month"] = df["Date_Time"].dt.month
-        return df
-    except Exception as e:
-        print(f"Warning: Error loading {file_path}: {e}")
-        return pd.DataFrame(columns=["Date_Time", "kWh", "date", "hour", "month"])
+    """
+    Load and preprocess the historical time series data for a given station.
+    
+    :param station_id: Station identifier (must exist as a key in ``NODE_FILES``).
+    :type station_id: int
+    :return: Preprocessed dataframe
+    :rtype: DataFrame
+    """
+    df = pd.read_csv(NODE_FILES[station_id])
+    df["Date_Time"] = pd.to_datetime(df["Date_Time"])
+    df["date"] = df["Date_Time"].dt.date
+    df["hour"] = df["Date_Time"].dt.hour
+    df["month"] = df["Date_Time"].dt.month
+    return df
 
 
 # Load data at module initialization (with fallback for missing files)
@@ -71,10 +65,18 @@ for sid in [1, 2, 3]:
     HIST[sid] = load_history(sid)
 
 
-# =========================
+
 # Helpers
-# =========================
 def ensure_24h(profile: pd.DataFrame) -> pd.DataFrame:
+    """
+    Ensure a 24-hour standard load profile (SLP) with no missing hours.
+    
+    :param profile: Dataframe with at least ``hour`` and ``slp_kWh``
+    :type profile: pd.DataFrame
+    :return: A dataframe with exactly 24 row  and a complete numeric
+        ``slp_kWh`` column (interpolated, then back-/forward-filled)
+    :rtype: DataFrame
+    """
     base = pd.DataFrame({"hour": np.arange(24)})
     out = base.merge(profile, on="hour", how="left")
     out["slp_kWh"] = pd.to_numeric(out["slp_kWh"], errors="coerce")
@@ -84,8 +86,17 @@ def ensure_24h(profile: pd.DataFrame) -> pd.DataFrame:
 
 def enforce_min_one(selected, default_all=True):
     """
-    For SLP modes: allow multi-select, but enforce at least one.
-    If default_all=True -> fallback to all modes.
+    Enforce that at least one SLP mode is selected.
+
+    This helper is used for the SLP checklist. If nothing is selected,
+    it returns a default selection.
+
+    :param selected: Current selection from Dash checklist.
+    :type selected: Any
+    :param default_all: If True, fall back to all modes; otherwise return an empty list.
+    :type default_all: bool
+    :return: non-empty list of modes (if default_all=True) or original selection.
+    :rtype: list
     """
     if not selected or len(selected) == 0:
         return ["month", "daytype", "weather"] if default_all else []
@@ -93,6 +104,14 @@ def enforce_min_one(selected, default_all=True):
 
 
 def day_name(dt_date):
+    """
+    Return the weekday name for a given date-like input.
+
+    :param dt_date: Date-like value convertible to pandas.Timestamp.
+    :type dt_date: Any
+    :return: Weekday name.
+    :rtype: str
+    """
     return pd.Timestamp(dt_date).day_name()
 
 
@@ -103,19 +122,25 @@ def safe_float(x):
         return None
 
 
-def _ts16_to_local_str(ts_iso: str) -> str:
-    if not ts_iso:
-        return ""
-    s = ts_iso[:16]
-    if "T" in s:
-        a, b = s.split("T")
-        return f"{a} {b}"
-    return s
+def _ts_to_local_str(ts_iso: str) -> str:
+    """
+    Convert an ISO-like timestamp string to a YYYY-MM-DD HH:MM string.
+    
+    :param ts_iso: ISO timestamp string (e.g., 2021-10-22T00:00:00Z)
+    :type ts_iso: str 
+    :return: YYYY-MM-DD HH:MM
+    :rtype: str 
+    """
+    if not ts_iso: 
+        return "" 
+    s = ts_iso[:16] 
+    if "T" in s: 
+        a, b = s.split("T") 
+        return f"{a} {b}" 
+    return s 
 
 
-# =========================
 # SLP builders
-# =========================
 def slp_for_day(
     df_hist_station: pd.DataFrame,
     month: int,
@@ -123,6 +148,22 @@ def slp_for_day(
     weather_type: int,
     modes: list,
 ) -> pd.DataFrame:
+    """
+    Builds a 24-hour Standard Load Profile (SLP) for one day using historical data.
+
+    :param df_hist_station: Historical dataframe for the station
+    :type df_hist_station: pd.DataFrame
+    :param month: Month number to use if 'month' mode is enabled
+    :type month: int
+    :param day_type: Day type code to use if 'daytype' mode is enabled
+    :type day_type: int
+    :param weather_type: Weather type code to use if 'weather' mode is enabled
+    :type weather_type: int
+    :param modes: List of enabled modes
+    :type modes: list
+    :return: 24-row dataframe with columns 'hour' and 'slp_kWh'
+    :rtype: pd.DataFrame
+    """
     masks = []
     if "month" in modes:
         masks.append(df_hist_station["month"] == month)
@@ -154,6 +195,22 @@ def slp_72h_for_window(
     end: pd.Timestamp,
     modes: list,
 ) -> pd.DataFrame:
+    """
+    Build an hourly SLP series for the given time window (typically 72 hours).
+
+    :param df_hist_station: Historical dataframe of the target station used to build SLP.
+    :type df_hist_station: pd.DataFrame
+    :param ref_df_station1: Reference dataframe used to infer Tag_Typ and Wetter.
+    :type ref_df_station1: pd.DataFrame
+    :param start: Window start timestamp (inclusive).
+    :type start: pd.Timestamp
+    :param end: Window end timestamp (inclusive).
+    :type end: pd.Timestamp
+    :param modes: List of enabled SLP modes passed to slp_for_day().
+    :type modes: list
+    :return: Dataframe with columns 'Date_Time' and 'slp_kWh' covering [start, end].
+    :rtype: pd.DataFrame
+    """
     idx = pd.date_range(start=start, end=end, freq="h")
     days = sorted(pd.unique(idx.date))
 
@@ -191,10 +248,21 @@ def slp_72h_for_window(
     return slp
 
 
-# =========================
+
 # Alert logic
-# =========================
 def compute_exceed_slp_under_quantile(slp_df: pd.DataFrame, timestamps, q10) -> list:
+    """
+    Compute timestamps where SLP is below the forecast lower quantile (q10)
+
+    :param slp_df: Dataframe containing 'Date_Time' and 'slp_kWh'.
+    :type slp_df: pd.DataFrame
+    :param timestamps: Forecast timestamps (datetime-like or strings).
+    :type timestamps: Any
+    :param q10: Lower quantile values corresponding to timestamps.s
+    :type q10: Any
+    :return: List of timestamps (pd.Timestamp) where slp_kWh < q10.
+    :rtype: list
+    """
     if slp_df is None or len(timestamps) == 0 or len(q10) == 0:
         return []
     df_q = pd.DataFrame({"Date_Time": pd.to_datetime(timestamps), "q10": q10})
@@ -203,10 +271,29 @@ def compute_exceed_slp_under_quantile(slp_df: pd.DataFrame, timestamps, q10) -> 
     return bad["Date_Time"].tolist()
 
 
-# =========================
+
 # Figure builders
-# =========================
 def make_api_fig(result: dict, station_id: int, slp_df: pd.DataFrame, slp_label: str, exceed_hours: list, title: str):
+    """
+    Builds the Plotly figure for the live TFT forecast including interval + SLP overlay
+
+    Optionally overlays the SLP curve and highlights exceed_hours with yellow bands
+
+    :param result: Station-specific API result payload
+    :type result: dict
+    :param station_id: Station ID 
+    :type station_id: int
+    :param slp_df: Optional SLP dataframe with columns 'Date_Time' and 'slp_kWh'
+    :type slp_df: pd.DataFrame
+    :param slp_label: Label to show for SLP line
+    :type slp_label: str
+    :param exceed_hours: List of datetime-like timestamps to highlight
+    :type exceed_hours: list
+    :param title: Figure title
+    :type title: str
+    :return: Configured Plotly figure
+    :rtype: plotly.graph_objects.Figure
+    """
     FORECAST_COLOR = "#00CC96"
     CI_COLOR = "rgba(76, 120, 168, 0.25)"
 
@@ -282,6 +369,16 @@ def make_api_fig(result: dict, station_id: int, slp_df: pd.DataFrame, slp_label:
 
 
 def make_empty_fig(msg: str):
+    """
+    Creates an empty Plotly figure with a centered message
+
+    Used for offline/error states where no data is available
+
+    :param msg: Message to display in the figure
+    :type msg: str
+    :return: Plotly figure with hidden axes and an annotation
+    :rtype: plotly.graph_objects.Figure
+    """
     fig = go.Figure()
     fig.add_annotation(text=msg, x=0.5, y=0.5, showarrow=False, font=dict(size=16))
     fig.update_layout(
@@ -293,9 +390,8 @@ def make_empty_fig(msg: str):
     return fig
 
 
-# =========================
+
 # Info timeline card
-# =========================
 def day_info_block(
     ref_df_station1: pd.DataFrame,
     df_hist_station: pd.DataFrame,
@@ -304,6 +400,27 @@ def day_info_block(
     day_start_ts: pd.Timestamp,
     day_end_ts: pd.Timestamp,
 ):
+    """
+    Builds a single day summary block (calendar, weather, consumption) for the timeline
+
+    Uses station 1 as reference for day type and weather and the
+    target station history for consumption statistics
+
+    :param ref_df_station1: Reference dataframe with calendar/weather context
+    :type ref_df_station1: pd.DataFrame
+    :param df_hist_station: Historical dataframe of the target station with 'kWh'
+    :type df_hist_station: pd.DataFrame
+    :param day_date: Date of the block (date-like)
+    :type day_date: Any
+    :param station_id: Station identifier
+    :type station_id: int
+    :param day_start_ts: Start timestamp (inclusive) for the slice within that day
+    :type day_start_ts: pd.Timestamp
+    :param day_end_ts: End timestamp (inclusive) for the slice within that day
+    :type day_end_ts: pd.Timestamp
+    :return: Dash HTML component containing the day summary card
+    :rtype: dash.html.Div
+    """
     ref_sub = ref_df_station1[
         (ref_df_station1["Date_Time"] >= day_start_ts)
         & (ref_df_station1["Date_Time"] <= day_end_ts)
@@ -402,6 +519,20 @@ def day_info_block(
 
 
 def build_timeline_card(station_id: int, window_start: pd.Timestamp, window_end: pd.Timestamp):
+    """
+    Builds the multi-day timeline card for the selected 72h window
+
+    Splits the window into unique days and creates one day_info_block per day
+
+    :param station_id: Station identifier for which to build the timeline
+    :type station_id: int
+    :param window_start: Window start timestamp (inclusive)
+    :type window_start: pd.Timestamp
+    :param window_end: Window end timestamp (inclusive)
+    :type window_end: pd.Timestamp
+    :return: Dash HTML component representing the timeline
+    :rtype: dash.html.Div
+    """
     ref_df = HIST[1]
     df_station = HIST[station_id]
 
@@ -460,9 +591,8 @@ def build_timeline_card(station_id: int, window_start: pd.Timestamp, window_end:
     )
 
 
-# =========================
-# Layout (Live-only)
-# =========================
+
+# Layout
 layout = html.Div(
     [
         dbc.Row(
@@ -493,12 +623,11 @@ layout = html.Div(
 
                             dcc.Store(id="alert-dismissed-store", data={"dismissed": False, "signature": None}),
 
-                            # NEW: stores the last computed alert signature so close works even if later logic fails
                             dcc.Store(id="alert-signature-store", data=None),
 
                             dcc.Interval(
                                 id="live-interval",
-                                interval=60 * 1 * 1000,  # 1 hour
+                                interval=60 * 60 * 1000,  # 1 hour
                                 n_intervals=0,
                             ),
 
@@ -649,9 +778,8 @@ layout = html.Div(
 )
 
 
-# =========================
-# Callback (Live-only)
-# =========================
+
+# Callback 
 @callback(
     Output("pred-graph", "figure"),
     Output("alert-modal", "is_open"),
@@ -663,7 +791,7 @@ layout = html.Div(
     Output("timeline-info", "children"),
     Output("live-cache-store", "data"),
     Output("alert-dismissed-store", "data"),
-    Output("alert-signature-store", "data"),  # NEW
+    Output("alert-signature-store", "data"), 
     Input("trafo-tabs", "value"),
     Input("slp-mode", "value"),
     Input("live-interval", "n_intervals"),
@@ -671,9 +799,9 @@ layout = html.Div(
     State("alert-modal", "is_open"),
     State("live-cache-store", "data"),
     State("alert-dismissed-store", "data"),
-    State("alert-signature-store", "data"),  # NEW
+    State("alert-signature-store", "data"),  
 )
-def update_chart_live_only(
+def update_chart(
     trafo,
     slp_mode_value,
     live_n_intervals,
@@ -683,6 +811,35 @@ def update_chart_live_only(
     dismissed_store,
     alert_signature_store,
 ):
+    """
+    Dash callback to update the live 72h forecast chart, timeline, and alert state
+
+    Core responsibilities:
+    - Determine selected station from trafo tabs
+    - Check API availability (show offline figure if unavailable)
+    - Fetch and cache the live forecast payload
+    - Compute 72h SLP overlay and detect hours where SLP < q10
+    - Manage alert modal visibility and dismissal via a signature
+
+    :param trafo: Selected tab value
+    :type trafo: Any
+    :param slp_mode_value: Selected SLP modes from checklist
+    :type slp_mode_value: list
+    :param live_n_intervals: Interval counter triggering periodic refresh
+    :type live_n_intervals: int
+    :param close_clicks: Close button click counter for dismissing the alert modal
+    :type close_clicks: int
+    :param is_open: Current modal open state
+    :type is_open: bool
+    :param live_cache_store: Cached live payload from API to reuse on SLP-only changes
+    :type live_cache_store: dict | None
+    :param dismissed_store: Store tracking whether the current alert was dismissed
+    :type dismissed_store: dict | None
+    :param alert_signature_store: Previously computed alert signature
+    :type alert_signature_store: str | None
+    :return: Tuple of all callback outputs in the declared Output order
+    :rtype: tuple
+    """
     station_id = int(trafo)
 
     ctx = dash.callback_context
@@ -711,7 +868,6 @@ def update_chart_live_only(
     if dismissed_store is None or not isinstance(dismissed_store, dict):
         dismissed_store = {"dismissed": False, "signature": None}
 
-    # ✅ EARLY CLOSE: always works, no API/SLP needed
     if triggered_id == "close-alert":
         sig = alert_signature_store  # last computed signature
         if not sig:
@@ -803,7 +959,7 @@ def update_chart_live_only(
     if forecast_start_str and forecast_end_str:
         api_start = pd.Timestamp(forecast_start_str)
         api_end = pd.Timestamp(forecast_end_str)
-        window_info = f"Live 72h Window: {_ts16_to_local_str(forecast_start_str)} → {_ts16_to_local_str(forecast_end_str)}"
+        window_info = f"Live 72h Window: {_ts_to_local_str(forecast_start_str)} → {_ts_to_local_str(forecast_end_str)}"
     else:
         api_start = PRED_START
         api_end = PRED_END
@@ -870,7 +1026,7 @@ def update_chart_live_only(
 
     gen = live_payload.get("generated_at", "")
     latency = result.get("latency_ms", 0)
-    gen_disp = _ts16_to_local_str(gen) if gen else ""
+    gen_disp = _ts_to_local_str(gen) if gen else ""
     status_text = f"API: Online ({latency:.0f}ms) | updated: {gen_disp}UTC" if gen else f"API: Online ({latency:.0f}ms)"
 
     # Open modal if needed

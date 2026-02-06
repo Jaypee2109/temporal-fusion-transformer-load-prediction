@@ -9,9 +9,8 @@ import mlflow
 from mlflow.tracking import MlflowClient
 from pathlib import Path
 
-# =========================
+
 # MLflow tracking (local)
-# =========================
 REPO_ROOT = Path(__file__).resolve().parents[2]   # pages/ -> dashboard/ -> ... -> repo
 MLRUNS_DIR = REPO_ROOT / "mlruns"
 
@@ -42,24 +41,26 @@ PLOT_START = pd.Timestamp("2021-04-13 04:00:00")
 PLOT_END = pd.Timestamp("2021-04-16 04:00:00")
 
 
-# =========================
+
 # Colors (stable per model)
-# =========================
 def build_color_map(models):
     """
-    Stable mapping from model -> color, independent of selection order.
-    If you want fully manual colors, replace this mapping with a fixed dict.
+    Stable mapping from model -> color, independent of selection order
+    
+    :param models: Iterable of model display names
+    :type models: Any
+    :return: Dict mapping model name -> color hex/rgb string
+    :rtype: dict
     """
     palette = px.colors.qualitative.Plotly  # stable palette
     return {m: palette[i % len(palette)] for i, m in enumerate(sorted(models))}
 
 
-# =========================
+
 # MLflow helpers (local artifacts)
-# =========================
 def _artifact_dir_from_uri(artifact_uri: str) -> Path:
     """
-    Convert MLflow artifact URIs to a proper local Path.
+    Converts MLflow artifact URIs to a proper local Path.
     Handles:
       - Relative paths: ./mlruns/1/abc123/artifacts
       - file:// URIs: file:/abs/path, file:///abs/path
@@ -77,7 +78,6 @@ def _artifact_dir_from_uri(artifact_uri: str) -> Path:
 
     p = unquote(u.path)
 
-    # On Windows, sometimes path comes like "/C:/..." -> strip leading "/"
     if len(p) >= 3 and p[0] == "/" and p[2] == ":":
         p = p[1:]
 
@@ -85,17 +85,27 @@ def _artifact_dir_from_uri(artifact_uri: str) -> Path:
 
 
 def _get_experiment_id(name: str) -> str:
+    """
+    Resolves an MLflow experiment name to its experiment_id
+    """
     exp = mlflow.get_experiment_by_name(name)
     if exp is None:
         raise ValueError(f"MLflow experiment '{name}' not found.")
     return exp.experiment_id
 
 def normalize_model_display(name: str) -> str:
+    """
+    Normalizes/standardizes raw run names or tags to a clean model display name
+
+    :param name: Raw model name from MLflow tags 
+    :type name: str
+    :return: display name used in the dashboard
+    :rtype: str
+    """
     if not name:
         return ""
     n = str(name).strip()
 
-    # Map all old/internal names to the one display name you want
     mapping = {
         "ETS_HoltWinters": "Holt Winters",
         "HoltWinters": "Holt Winters",
@@ -106,7 +116,7 @@ def normalize_model_display(name: str) -> str:
         "RF": "Random Forest",
 
         "SARIMA": "SARIMA",
-        "ARIMA": "SARIMA",   # nur falls du alte Runs so hast, sonst entfernen
+        "ARIMA": "SARIMA", 
 
         "TFT": "TFT",
         "TFTForecaster": "TFT",
@@ -124,6 +134,16 @@ def normalize_model_display(name: str) -> str:
     return n
 
 def _latest_runs_by_model_and_node(exp_id: str, max_results: int = 500):
+    """
+    Returns the latest MLflow run per (model_display, node) key
+
+    :param exp_id: MLflow experiment id
+    :type exp_id: str
+    :param max_results: Maximum number of runs to scan 
+    :type max_results: int
+    :return: Dict mapping (model_display, node) -> MLflow Run object
+    :rtype: dict
+    """
     client = MlflowClient()
     runs = client.search_runs(
         experiment_ids=[exp_id],
@@ -156,6 +176,18 @@ def _latest_runs_by_model_and_node(exp_id: str, max_results: int = 500):
 
 
 def _list_artifact_paths_recursive(client: MlflowClient, run_id: str, path: str = ""):
+    """
+    Recursively lists all artifact file paths for a given MLflow run
+
+    :param client: MLflow client instance
+    :type client: mlflow.tracking.MlflowClient
+    :param run_id: MLflow run id
+    :type run_id: str
+    :param path: Artifact subdirectory to start from
+    :type path: str
+    :return: List of artifact file paths
+    :rtype: list
+    """
     items = client.list_artifacts(run_id, path)
     out = []
     for it in items:
@@ -167,6 +199,24 @@ def _list_artifact_paths_recursive(client: MlflowClient, run_id: str, path: str 
 
 
 def _assert_predictions_schema(dfp: pd.DataFrame, run_id: str, source: str):
+    """
+    Validates that a loaded predictions dataframe contains the required columns
+
+    Required columns:
+      - Date_Time
+      - y_true
+      - y_pred
+
+    :param dfp: Predictions dataframe to validate
+    :type dfp: pd.DataFrame
+    :param run_id: MLflow run id 
+    :type run_id: str
+    :param source: Artifact source identifier/path
+    :type source: str
+    :raises KeyError: If any required columns are missing
+    :return: None
+    :rtype: None
+    """
     required = ["Date_Time", "y_true", "y_pred"]
     missing = [c for c in required if c not in dfp.columns]
     if missing:
@@ -178,10 +228,24 @@ def _assert_predictions_schema(dfp: pd.DataFrame, run_id: str, source: str):
 
 def _load_predictions_for_run(run) -> pd.DataFrame:
     """
-    Robust loader that supports:
-      1) artifacts/predictions/predictions.csv   (new standard)
-      2) <run_name>_predictions.csv              (older standard you have)
-      3) artifacts/predictions/predictions.parquet (only if it contains a timestamp)
+    Loads predictions for a given MLflow run from local artifacts
+
+    Supports multiple artifact conventions in priority order: 
+      1) artifacts/predictions/predictions.csv (preferred standard) 
+      2) <run_name>_predictions.csv           (older convention in artifact root) 
+      3) artifacts/predictions/predictions.parquet (fallback; must contain a timestamp) 
+
+    Timestamp handling:
+      - If CSV contains \'Date_Time\', it is parsed to datetime
+      - If parquet lacks \'Date_Time\', it tries \'ds\' or \'timestamp\' to build Date_Time
+
+    :param run: MLflow Run object
+    :type run: Any
+    :return: Dataframe with columns at least ['Date_Time', 'y_true', 'y_pred']
+    :rtype: pd.DataFrame
+    :raises ValueError: If artifact_uri is not local 
+    :raises FileNotFoundError: If no usable predictions artifact is found
+    :raises KeyError: If the loaded artifact is missing required columns
     """
     client = MlflowClient()
     run_id = run.info.run_id
@@ -195,6 +259,15 @@ def _load_predictions_for_run(run) -> pd.DataFrame:
     artifact_dir = _artifact_dir_from_uri(uri)
 
     def _read_csv(rel_path: str) -> pd.DataFrame:
+        """
+        Reads a CSV artifact relative to the run's artifact directory and parse Date_Time
+
+        :param rel_path: Relative path inside the artifact directory
+        :type rel_path: str
+        :return: Loaded dataframe with parsed Date_Time if present
+        :rtype: pd.DataFrame
+        :raises FileNotFoundError: If the file does not exist locally
+        """
         f = artifact_dir / rel_path
         if not f.exists():
             raise FileNotFoundError(f"Local artifact file missing: {f}")
@@ -243,12 +316,16 @@ def _load_predictions_for_run(run) -> pd.DataFrame:
 
 def load_payload_from_mlflow(experiment_name: str = EXPERIMENT_NAME):
     """
-    Loads latest run per (model_display, node).
-    Returns:
-      - models: list[str] (display names)
-      - nodes: list[str] (node1/node2/node3)
-      - metrics_df: DataFrame with columns [model, node, <metrics...>]
-      - preds_df: DataFrame(Date_Time, y_true, y_pred, model, node)
+    Loads the latest MLflow runs per (model_display, node) and returns metrics + predictions
+
+    For each latest run, the function:
+      - extracts metrics into a row
+      - loads predictions artifacts into a unified dataframe (Date_Time, y_true, y_pred, model, node)
+
+    :param experiment_name: Name of the MLflow experiment to read
+    :type experiment_name: str
+    :return: Tuple (models, nodes, metrics_df, preds_df)
+    :rtype: tuple
     """
     exp_id = _get_experiment_id(experiment_name)
     latest = _latest_runs_by_model_and_node(exp_id)
@@ -294,10 +371,20 @@ def load_payload_from_mlflow(experiment_name: str = EXPERIMENT_NAME):
     return models, nodes, metrics_df, preds_df
 
 
-# =========================
 # Plot helpers
-# =========================
 def empty_fig(title: str, message: str = "Loading..."):
+    """
+    Creates an empty Plotly figure with a centered annotation message
+
+    Used for loading/error/empty states across the page
+
+    :param title: Figure title
+    :type title: str
+    :param message: Message displayed in the center of the chart
+    :type message: str
+    :return: Plotly figure with dark template and annotation
+    :rtype: plotly.graph_objects.Figure
+    """
     fig = go.Figure()
     fig.update_layout(template="plotly_dark", height=500, title=title)
     fig.add_annotation(
@@ -307,13 +394,33 @@ def empty_fig(title: str, message: str = "Loading..."):
 
 
 def enforce_min_one(selected, fallback):
+    """
+    Ensures that at least one value is selected, otherwise returns the fallback as a single-item list
+
+    :param selected: Current selection
+    :type selected: Any
+    :param fallback: Fallback value to use if selection is empty/falsy
+    :type fallback: Any
+    :return: non-empty list
+    :rtype: list
+    """
     return [fallback] if not selected else selected
 
 
 def metric_bar(metrics_df: pd.DataFrame, metric: str, selected_models, color_map):
     """
-    Bar chart sorted best -> worst.
-    For MAE/RMSE/MAPE and time metrics, lower is better.
+    Creates a bar chart for a metric, sorted best -> worst
+
+    :param metrics_df: Dataframe containing metric values per model
+    :type metrics_df: pd.DataFrame
+    :param metric: Metric column name to plot
+    :type metric: str
+    :param selected_models: Iterable of selected model display names to include
+    :type selected_models: Any
+    :param color_map: Dict mapping model name -> color string
+    :type color_map: dict
+    :return: Plotly bar chart figure for the metric
+    :rtype: plotly.graph_objects.Figure
     """
     tmp = metrics_df[metrics_df["model"].isin(selected_models)].copy()
     if tmp.empty or metric not in tmp.columns:
@@ -336,104 +443,8 @@ def metric_bar(metrics_df: pd.DataFrame, metric: str, selected_models, color_map
     return fig
 
 
-def make_transposed_metrics_table(metrics_df: pd.DataFrame, selected_models, color_map):
-    """
-    Table: rows = metrics, columns = models.
-    Highlights the best per metric (min by default; for some metrics max might be better).
-    """
-    tmp = metrics_df[metrics_df["model"].isin(selected_models)].copy()
-    if tmp.empty:
-        return empty_fig("Metrics Table", "No data.")
 
-    exclude = {"mae", "rmse", "mape", "model"}
-    all_cols = [c for c in tmp.columns if c not in exclude]
-
-    preferred = ["RMSE", "MAPE", "MAE"]
-    metric_cols = [m for m in preferred if m in all_cols] + [c for c in all_cols if c not in preferred]
-
-    higher_is_better = set(["r2", "r2_score", "accuracy"])
-
-    header_values = ["Metric"] + selected_models
-    cell_values = [metric_cols]
-
-    base = "#111111"
-    best = "#1b5e20"
-
-    for m in selected_models:
-        row_m = tmp[tmp["model"] == m]
-        row_m = row_m.iloc[-1:] if len(row_m) else row_m
-
-        col_vals = []
-        for met in metric_cols:
-            v = row_m[met].values[0] if (not row_m.empty and met in row_m.columns) else None
-            col_vals.append(v)
-        cell_values.append(col_vals)
-
-    fill_cols = [[base] * len(metric_cols)]
-
-    metric_best_model = []
-    for i, met in enumerate(metric_cols):
-        vals = []
-        for m in selected_models:
-            v = tmp[tmp["model"] == m][met].values
-            vals.append(v[-1] if len(v) else None)
-
-        clean = [(j, v) for j, v in enumerate(vals) if v is not None and pd.notna(v)]
-        if not clean:
-            metric_best_model.append(None)
-            continue
-
-        if met.lower() in higher_is_better:
-            best_j = max(clean, key=lambda x: x[1])[0]
-        else:
-            best_j = min(clean, key=lambda x: x[1])[0]
-        metric_best_model.append(best_j)
-
-    for j, _m in enumerate(selected_models):
-        col_color = []
-        for i, _met in enumerate(metric_cols):
-            col_color.append(best if metric_best_model[i] == j else base)
-        fill_cols.append(col_color)
-
-    formatted_values = []
-    formatted_values.append(metric_cols)
-    for col in cell_values[1:]:
-        fmt = []
-        for v in col:
-            if v is None or (isinstance(v, float) and pd.isna(v)):
-                fmt.append("")
-            elif isinstance(v, (float, int)):
-                fmt.append(round(float(v), 6))
-            else:
-                fmt.append(str(v))
-        formatted_values.append(fmt)
-
-    fig = go.Figure(
-        data=[
-            go.Table(
-                header=dict(
-                    values=header_values,
-                    fill_color="#000000",
-                    font=dict(color="white", size=14),
-                    align="left",
-                ),
-                cells=dict(
-                    values=formatted_values,
-                    fill_color=fill_cols,
-                    font=dict(color="white", size=12),
-                    align="left",
-                    height=26,
-                ),
-            )
-        ]
-    )
-    fig.update_layout(template="plotly_dark", height=500)
-    return fig
-
-
-# =========================
-# Layout (3 Cards)
-# =========================
+# Layout 
 layout = html.Div(
     [
         dcc.Store(id="mc-store", storage_type="memory"),
@@ -505,10 +516,10 @@ layout = html.Div(
                                                             inputStyle={"margin-right": "8px"},
                                                             labelStyle={"display": "flex", "alignItems": "center", "marginBottom": "8px"},
                                                         ),
-                                                        # --- NEW: Divider ---
+                                                        # Divider
                                                         html.Hr(style={"borderTop": "1px solid #FFFFFF", "opacity": "1", "margin": "10px 0"}),
 
-                                                        # --- NEW: Actuals legend row (no checkbox) ---
+                                                        # Actuals legend row 
                                                         html.Div(
                                                             [
                                                                 html.Span(
@@ -588,17 +599,29 @@ layout = html.Div(
 )
 
 
-# =========================
+
 # Callbacks
-# =========================
-
-
 @callback(
     Output("mc-store", "data"),
     Input("mc-line", "id"),
 )
 def load_data(_):
-    # --- NEW: Hard fallback if mlruns folder is empty (no experiments/runs yet)
+    """
+    Dash callback to load MLflow data into the in-memory dcc.Store
+
+    This callback is triggered once (by referencing mc-line.id) and attempts to:
+      - detect whether the local mlruns directory contains any content
+      - load latest runs per (model_display, node) via load_payload_from_mlflow()
+      - return a serializable payload containing models, nodes, metrics, predictions, and color_map
+
+    It also provides a 'no_runs' flag for clean empty-state handling when no runs exist yet.
+
+    :param _: Dummy input value used only to trigger the callback once
+    :type _: Any
+    :return: Store payload dict with keys:
+             - models, nodes, metrics, preds, color_map, error, no_runs
+    :rtype: dict
+    """
     try:
         has_anything = any(MLRUNS_DIR.iterdir())
     except Exception:
@@ -612,13 +635,13 @@ def load_data(_):
             "preds": [],
             "color_map": {},
             "error": "",
-            "no_runs": True,  # <- NEW
+            "no_runs": True,  
         }
 
     try:
         models, nodes, metrics_df, preds_df = load_payload_from_mlflow(EXPERIMENT_NAME)
 
-        # --- NEW: If experiment exists but yields no runs
+        # If experiment exists but yields no runs
         if (not models) and (metrics_df.empty) and (preds_df.empty):
             return {
                 "models": [],
@@ -627,7 +650,7 @@ def load_data(_):
                 "preds": [],
                 "color_map": {},
                 "error": "",
-                "no_runs": True,  # <- NEW
+                "no_runs": True, 
             }
 
         return {
@@ -637,11 +660,10 @@ def load_data(_):
             "preds": preds_df.to_dict("records"),
             "color_map": build_color_map(models),
             "error": "",
-            "no_runs": False,  # <- NEW
+            "no_runs": False, 
         }
 
     except ValueError as e:
-        # --- NEW: Treat "experiment not found" as "no runs" (no crash UI)
         msg = str(e)
         if "not found" in msg.lower() and "mlflow experiment" in msg.lower():
             return {
@@ -673,6 +695,28 @@ def load_data(_):
     Input("mc-station-tabs", "value"),
 )
 def update_figs(store, selected_models, selected_node):
+    """
+    Dash callback to update all figures and model checklist based on store + UI selections
+
+    Responsibilities:
+      - Handle loading/error/empty states from the store
+      - Filter metrics and predictions by selected node
+      - Build checklist options with colored dots per model
+      - Apply a fixed plotting window
+      - Render:
+          * line chart: actuals + forecasts for selected models
+          * bar charts: MAE, RMSE, MAPE for selected models
+      - Ensure there is always at least one selected model when models exist
+
+    :param store: Data loaded from mc-store
+    :type store: dict
+    :param selected_models: Currently selected model display names from checklist
+    :type selected_models: list
+    :param selected_node: Selected station tab value
+    :type selected_node: str
+    :return: Tuple of callback outputs in the declared Output order
+    :rtype: tuple
+    """
     if not store:
         fig = empty_fig("Loading", "Loading MLflow data...")
         return fig, fig, fig, fig, fig, [], [], "Metric Comparison"
@@ -701,10 +745,9 @@ def update_figs(store, selected_models, selected_node):
             preds_df = preds_df[preds_df["node"] == selected_node].copy()
         metrics_df = metrics_df[metrics_df["node"] == selected_node].copy()
 
-    # Modelle, die es für diese Station wirklich gibt
     station_models = sorted(metrics_df["model"].dropna().unique().tolist()) if not metrics_df.empty else []
 
-    # Options NUR für station_models
+    # Options
     options = [
         {
             "label": html.Span(
@@ -762,14 +805,13 @@ def update_figs(store, selected_models, selected_node):
     if selected_models is None or selected_models == []:
         selected_models = station_models[:]
 
-    # Entferne Modelle, die es für diese Station nicht gibt
     selected_models = [m for m in selected_models if m in station_models]
 
     # falls dann leer → fallback
     if not selected_models and station_models:
         selected_models = [station_models[0]]
 
-    # ---- Line chart ----
+    #Line chart
     fig_line = go.Figure()
     fig_line.update_layout(
         template="plotly_dark",
@@ -786,7 +828,6 @@ def update_figs(store, selected_models, selected_node):
             font=dict(size=14)
         )
     else:
-        # Actual once
         y_true = (
             preds_df.sort_values("Date_Time")
             .drop_duplicates(subset=["Date_Time"])[["Date_Time", "y_true"]]
@@ -826,7 +867,7 @@ def update_figs(store, selected_models, selected_node):
                 )
             )
 
-    # ---- Bar charts ----
+    # Bar charts
     fig_mae = metric_bar(metrics_df, "MAE", selected_models, color_map)
     fig_rmse = metric_bar(metrics_df, "RMSE", selected_models, color_map)
     fig_mape = metric_bar(metrics_df, "MAPE", selected_models, color_map)
