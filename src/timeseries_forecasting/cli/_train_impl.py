@@ -109,11 +109,23 @@ def run_training(args):
     np.random.seed(RANDOM_STATE)
     random.seed(RANDOM_STATE)
 
-    # Resolve data path
+    # Resolve data path with helpful error messages
     data_path = Path(args.data) if args.data else COMBINED_DATA_PATH
-    if not data_path.exists():
-        print(f"Error: Dataset not found at {data_path}")
-        print("Please run: python -m timeseries_forecasting preprocess <files> -o <output>")
+
+    try:
+        from timeseries_forecasting.utils.startup_checks import check_data_file
+        check_data_file(data_path, "combined dataset")
+    except ImportError:
+        # Fallback to basic check
+        if not data_path.exists():
+            print(f"Error: Dataset not found at {data_path}")
+            print("\nTo create the combined dataset:")
+            print("  python -m timeseries_forecasting preprocess data/raw/*.csv -o data/processed/combined.csv")
+            print("\nOr use existing dashboard data:")
+            print("  python -m timeseries_forecasting train --data dashboard/data/combined_all_nodes.csv")
+            sys.exit(1)
+    except FileNotFoundError as e:
+        print(str(e))
         sys.exit(1)
 
     # Load dataset
@@ -252,6 +264,17 @@ def run_tft_training(
     dropout = args.dropout if args.dropout else config_dropout
     use_lag_features = args.use_lag_features if args.use_lag_features else config_use_lag_features
     use_future_weather = not args.no_future_weather if hasattr(args, 'no_future_weather') else config_use_future_weather
+
+    # Check CUDA availability and inform user
+    try:
+        from timeseries_forecasting.utils.startup_checks import check_cuda_available
+        cuda_ok, cuda_msg = check_cuda_available()
+        if cuda_ok:
+            print(f"\n{cuda_msg}")
+        else:
+            print(f"\nNote: {cuda_msg}")
+    except ImportError:
+        pass
 
     print("\n" + "=" * 80)
     print("Training TFT (Temporal Fusion Transformer) - Global Multi-Series Model")

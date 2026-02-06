@@ -64,7 +64,7 @@ API documentation available at http://<host>:<port>/docs
 
 
 def run(args):
-    """Execute the serve command."""
+    """Execute the serve command with validation."""
     from pathlib import Path
 
     try:
@@ -75,23 +75,61 @@ def run(args):
 
     # Resolve project root so relative artifact paths in mlflow.db work
     project_root = Path(__file__).resolve().parents[3]
-    os.chdir(project_root)
+
+    try:
+        os.chdir(project_root)
+    except OSError as e:
+        print(f"Warning: Could not change to project root: {e}")
+
+    # Validate run ID before starting server
+    try:
+        from timeseries_forecasting.utils.startup_checks import check_mlflow_run_exists, check_port_available
+        tracking_uri = args.tracking_uri or f"sqlite:///{project_root / 'mlflow.db'}"
+
+        # Check run exists
+        exists, msg, run_info = check_mlflow_run_exists(args.run_id, tracking_uri)
+        if not exists:
+            print(f"Error: {msg}")
+            sys.exit(1)
+        print(f"Found model: {run_info['model_type']} (node: {run_info['node']})")
+
+        # Check port availability
+        ok, msg = check_port_available(args.port, args.host if args.host != "0.0.0.0" else "127.0.0.1")
+        if not ok:
+            print(f"Error: {msg}")
+            sys.exit(1)
+    except ImportError:
+        pass  # Skip validation if utils not available
+    except Exception as e:
+        print(f"Warning: Validation check failed: {e}")
+        print("Continuing anyway...")
 
     # Set environment variables for the server
     os.environ["TFT_RUN_ID"] = args.run_id
     tracking_uri = args.tracking_uri or f"sqlite:///{project_root / 'mlflow.db'}"
     os.environ["TFT_TRACKING_URI"] = tracking_uri
 
-    print(f"Starting TFT Inference API Server")
+    print(f"\nStarting Inference API Server")
     print(f"  Model Run ID: {args.run_id}")
     print(f"  Server: http://{args.host}:{args.port}")
     print(f"  API Docs: http://{args.host}:{args.port}/docs")
+    print(f"\nPress Ctrl+C to stop")
     print()
 
-    uvicorn.run(
-        "timeseries_forecasting.api.inference_server:app",
-        host=args.host,
-        port=args.port,
-        reload=args.reload,
-        workers=args.workers if not args.reload else 1,
-    )
+    try:
+        uvicorn.run(
+            "timeseries_forecasting.api.inference_server:app",
+            host=args.host,
+            port=args.port,
+            reload=args.reload,
+            workers=args.workers if not args.reload else 1,
+        )
+    except KeyboardInterrupt:
+        print("\nServer stopped")
+    except Exception as e:
+        print(f"\nServer error: {e}")
+        print("\nTroubleshooting:")
+        print(f"  - Port {args.port} may be in use (try --port {args.port + 1})")
+        print("  - Model may have failed to load (check run ID)")
+        print("  - Missing dependencies (pip install -e .)")
+        sys.exit(1)

@@ -45,15 +45,30 @@ SERIES_MAP = {
 # Load & Prep
 # =========================
 def load_history(station_id: int) -> pd.DataFrame:
-    df = pd.read_csv(NODE_FILES[station_id])
-    df["Date_Time"] = pd.to_datetime(df["Date_Time"])
-    df["date"] = df["Date_Time"].dt.date
-    df["hour"] = df["Date_Time"].dt.hour
-    df["month"] = df["Date_Time"].dt.month
-    return df
+    """Load historical data for a station, with graceful error handling."""
+    file_path = NODE_FILES[station_id]
+
+    if not file_path.exists():
+        print(f"Warning: Data file not found: {file_path}")
+        # Return empty DataFrame with expected columns
+        return pd.DataFrame(columns=["Date_Time", "kWh", "date", "hour", "month"])
+
+    try:
+        df = pd.read_csv(file_path)
+        df["Date_Time"] = pd.to_datetime(df["Date_Time"])
+        df["date"] = df["Date_Time"].dt.date
+        df["hour"] = df["Date_Time"].dt.hour
+        df["month"] = df["Date_Time"].dt.month
+        return df
+    except Exception as e:
+        print(f"Warning: Error loading {file_path}: {e}")
+        return pd.DataFrame(columns=["Date_Time", "kWh", "date", "hour", "month"])
 
 
-HIST = {sid: load_history(sid) for sid in [1, 2, 3]}
+# Load data at module initialization (with fallback for missing files)
+HIST = {}
+for sid in [1, 2, 3]:
+    HIST[sid] = load_history(sid)
 
 
 # =========================
