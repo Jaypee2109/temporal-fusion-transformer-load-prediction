@@ -64,7 +64,7 @@ WEATHER_COLS = [
     "temperature_2m (°C)",
     "cloud_cover (%)",
     "wind_speed_100m (km/h)",
-    "weather_code",  # Renamed from "Wetter"
+    "weather_code",  
 ]
 
 
