@@ -1,0 +1,16 @@
+{
+  "run_id": "302774bb88f54572aec0efca2f38a855",
+  "generated_at": "20260205_235415",
+  "model_name": "SARIMA",
+  "model_params": {
+    "node": "node3"
+  },
+  "files": [
+    "evaluation_result.json",
+    "evaluation_summary.txt",
+    "predictions.parquet",
+    "predictions.csv",
+    "error_analysis.json",
+    "metrics_table.csv"
+  ]
+}

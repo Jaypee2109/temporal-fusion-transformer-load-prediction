@@ -697,7 +697,8 @@ def update_figs(store, selected_models, selected_node):
 
     # Station filter (node1/node2/node3)
     if selected_node:
-        preds_df = preds_df[preds_df["node"] == selected_node].copy()
+        if not preds_df.empty:
+            preds_df = preds_df[preds_df["node"] == selected_node].copy()
         metrics_df = metrics_df[metrics_df["node"] == selected_node].copy()
 
     # Modelle, die es für diese Station wirklich gibt
@@ -739,7 +740,8 @@ def update_figs(store, selected_models, selected_node):
 
     # Station filter (node1/node2/node3)
     if selected_node:
-        preds_df = preds_df[preds_df["node"] == selected_node].copy()
+        if not preds_df.empty:
+            preds_df = preds_df[preds_df["node"] == selected_node].copy()
         metrics_df = metrics_df[metrics_df["node"] == selected_node].copy()
 
     # Time window filter
@@ -779,8 +781,9 @@ def update_figs(store, selected_models, selected_node):
 
     if preds_df.empty:
         fig_line.add_annotation(
-            text="No prediction artifacts loaded.",
-            xref="paper", yref="paper", x=0.5, y=0.5, showarrow=False
+            text="No predictions available. Run 'evaluate --run-id <ID>' first to generate forecast data.",
+            xref="paper", yref="paper", x=0.5, y=0.5, showarrow=False,
+            font=dict(size=14)
         )
     else:
         # Actual once

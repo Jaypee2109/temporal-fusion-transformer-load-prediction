@@ -207,7 +207,7 @@ def run_mlflow(args):
             print(f"  python -m timeseries_forecasting train --model tft")
 
     cmd = ["mlflow", "ui", "--host", args.host, "--port", str(args.port),
-           "--backend-store-uri", backend_uri]
+           "--backend-store-uri", backend_uri, "--workers", "1"]
 
     print(f"Starting MLflow UI at http://{args.host}:{args.port}")
     print("Press Ctrl+C to stop")

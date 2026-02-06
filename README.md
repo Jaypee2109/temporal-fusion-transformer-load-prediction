@@ -60,6 +60,10 @@ The uninstall and cache purge are required because `pip install -e .` installs C
 
 After training, note the **MLflow run ID** from console output (e.g., `7bcda47c87384298ba81866bd77a1e8e`).
 
+> **Pre-trained model included:** A trained TFT model is shipped with the repository. You can skip step 1 and use the run ID `5bf10748694e4f3f871798165e6d1d8b` directly for steps 2-5.
+
+> **Note:** Steps 4 and 5 each start a long-running server. Open a **new terminal** (with activated venv) for each.
+
 ---
 
 ## 3. CLI Reference

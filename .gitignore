@@ -38,14 +38,6 @@ tft_checkpoints/
 nul
 _old_mlruns_backup/
 
-# --- MLflow database (regenerated from mlruns/) ---
-mlflow.db
+# --- MLflow database (src copy not needed) ---
 src/mlflow.db
-
-# --- Generated evaluation reports ---
-evaluation_report/
-figures/
-reports/evaluations/
-reports/figures/
-reports/*.html
 
