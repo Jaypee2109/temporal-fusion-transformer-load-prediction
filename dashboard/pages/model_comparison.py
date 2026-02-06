@@ -13,11 +13,20 @@ from pathlib import Path
 # MLflow tracking (local)
 REPO_ROOT = Path(__file__).resolve().parents[2]   # pages/ -> dashboard/ -> ... -> repo
 MLRUNS_DIR = REPO_ROOT / "mlruns"
-MLRUNS_DIR.mkdir(exist_ok=True)
+
+try:
+    MLRUNS_DIR.mkdir(exist_ok=True)
+except (PermissionError, OSError) as e:
+    print(f"Warning: Could not create mlruns directory: {e}")
 
 # Use SQLite database for tracking (matches CLI training)
 MLFLOW_DB = REPO_ROOT / "mlflow.db"
-mlflow.set_tracking_uri(f"sqlite:///{MLFLOW_DB}")
+
+try:
+    mlflow.set_tracking_uri(f"sqlite:///{MLFLOW_DB}")
+except Exception as e:
+    print(f"Warning: MLflow setup failed: {e}")
+    print("Model comparison page may not work correctly.")
 
 dash.register_page(__name__, path="/model_comparison", name="Model Comparison")
 

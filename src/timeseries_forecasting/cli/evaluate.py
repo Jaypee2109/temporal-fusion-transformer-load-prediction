@@ -105,6 +105,19 @@ This command:
 
 def run(args):
     """Execute the evaluate command."""
+    # Validate run ID before attempting to load
+    try:
+        from timeseries_forecasting.utils.startup_checks import check_mlflow_run_exists
+        exists, msg, run_info = check_mlflow_run_exists(args.run_id, args.tracking_uri)
+        if not exists:
+            print(f"Error: {msg}")
+            sys.exit(1)
+        print(f"Found MLflow run: {run_info['model_type']} (node: {run_info['node']})")
+    except ImportError:
+        pass  # Skip validation if utils not available
+    except Exception as e:
+        print(f"Warning: Could not validate run ID: {e}")
+
     from timeseries_forecasting.evaluate import (
         evaluate_model_with_predictions,
         format_summary,
@@ -115,19 +128,49 @@ def run(args):
     # Parse data path
     data_path = Path(args.data) if args.data else None
 
+    # Validate data path if provided
+    if data_path:
+        try:
+            from timeseries_forecasting.utils.startup_checks import check_data_file
+            check_data_file(data_path, "evaluation dataset")
+        except ImportError:
+            if not data_path.exists():
+                print(f"Error: Dataset not found at {data_path}")
+                sys.exit(1)
+        except FileNotFoundError as e:
+            print(str(e))
+            sys.exit(1)
+
     # Run evaluation (with predictions if report format requested)
     include_predictions = args.format == "report"
-    result, predictions = evaluate_model_with_predictions(
-        run_id=args.run_id,
-        data_path=data_path,
-        series_ids=args.series,
-        tracking_uri=args.tracking_uri,
-        log_to_mlflow=args.log_to_mlflow,
-        calibrate_intervals=args.calibrate_intervals,
-        target_coverage=args.target_coverage,
-        rolling_step_size=args.rolling_step,
-        deduplicate_for_overall=args.deduplicate,
-    )
+
+    try:
+        result, predictions = evaluate_model_with_predictions(
+            run_id=args.run_id,
+            data_path=data_path,
+            series_ids=args.series,
+            tracking_uri=args.tracking_uri,
+            log_to_mlflow=args.log_to_mlflow,
+            calibrate_intervals=args.calibrate_intervals,
+            target_coverage=args.target_coverage,
+            rolling_step_size=args.rolling_step,
+            deduplicate_for_overall=args.deduplicate,
+        )
+    except FileNotFoundError as e:
+        print(f"\nError: {e}")
+        print("\nCommon causes:")
+        print("  - Model artifacts missing from MLflow")
+        print("  - Baseline model trained without --comprehensive-eval flag")
+        print("  - Dataset file not found")
+        sys.exit(1)
+    except Exception as e:
+        print(f"\nError during evaluation: {e}")
+        print("\nTroubleshooting:")
+        print("  - Verify run ID is correct: python -m timeseries_forecasting mlflow")
+        print("  - Check MLflow artifacts exist in mlruns/ directory")
+        print("  - For TFT: ensure checkpoint file exists")
+        print("  - For baselines: ensure trained with --comprehensive-eval")
+        sys.exit(1)
 
     # Use run ID in default output paths for better organization
     run_id_short = args.run_id[:8]  # Short version for filenames

@@ -22,17 +22,44 @@ import sys
 from pathlib import Path
 
 
+# Lazy import to avoid circular imports
+def _get_project_root() -> Path:
+    """Get project root with validation."""
+    try:
+        from timeseries_forecasting.utils.startup_checks import get_project_root
+        return get_project_root()
+    except ImportError:
+        # Fallback if utils not importable
+        return Path(__file__).resolve().parents[3]
+
+
 # Project root (contains mlflow.db and mlruns/)
-_PROJECT_ROOT = Path(__file__).resolve().parents[3]
+_PROJECT_ROOT = _get_project_root()
 _MLFLOW_DB = _PROJECT_ROOT / "mlflow.db"
 
 
 def _setup_mlflow_tracking():
-    """Configure MLflow to use the project-local SQLite backend."""
-    import os
-    import mlflow
-    os.chdir(_PROJECT_ROOT)
-    mlflow.set_tracking_uri(f"sqlite:///{_MLFLOW_DB}")
+    """Configure MLflow to use the project-local SQLite backend with fallbacks."""
+    try:
+        from timeseries_forecasting.utils.startup_checks import setup_mlflow_tracking
+        setup_mlflow_tracking(_PROJECT_ROOT)
+    except ImportError:
+        # Fallback to simple setup if utils not available
+        import os
+        import mlflow
+        os.chdir(_PROJECT_ROOT)
+        mlflow.set_tracking_uri(f"sqlite:///{_MLFLOW_DB}")
+    except Exception as e:
+        print(f"Warning: MLflow setup issue: {e}", file=sys.stderr)
+        print("Continuing anyway - some features may not work correctly.", file=sys.stderr)
+        # Try basic setup
+        import os
+        import mlflow
+        try:
+            os.chdir(_PROJECT_ROOT)
+            mlflow.set_tracking_uri(f"sqlite:///{_MLFLOW_DB}")
+        except Exception:
+            pass  # Give up on MLflow setup
 
 
 def main():
@@ -150,8 +177,35 @@ Examples:
 
 
 def run_mlflow(args):
-    """Start MLflow UI."""
+    """Start MLflow UI with validation."""
+    # Check if mlflow command exists
+    try:
+        from timeseries_forecasting.utils.startup_checks import check_command_exists, check_port_available
+        ok, msg = check_command_exists("mlflow")
+        if not ok:
+            print(f"Error: {msg}")
+            print("Install with: pip install mlflow")
+            sys.exit(1)
+
+        # Check port availability
+        ok, msg = check_port_available(args.port, args.host)
+        if not ok:
+            print(f"Error: {msg}")
+            sys.exit(1)
+    except ImportError:
+        pass  # Skip checks if utils not available
+
     backend_uri = args.backend_store_uri or f"sqlite:///{_MLFLOW_DB}"
+
+    # Check if mlflow.db exists
+    if not _MLFLOW_DB.exists():
+        mlruns_dir = _PROJECT_ROOT / "mlruns"
+        if mlruns_dir.exists() and any(mlruns_dir.iterdir()):
+            print(f"Note: mlflow.db will be created from existing mlruns/ directory")
+        else:
+            print(f"Note: No experiments found yet. Train a model first:")
+            print(f"  python -m timeseries_forecasting train --model tft")
+
     cmd = ["mlflow", "ui", "--host", args.host, "--port", str(args.port),
            "--backend-store-uri", backend_uri]
 
@@ -165,15 +219,43 @@ def run_mlflow(args):
         sys.exit(1)
     except KeyboardInterrupt:
         print("\nMLflow UI stopped")
+    except subprocess.CalledProcessError as e:
+        if "Address already in use" in str(e) or e.returncode == 1:
+            print(f"\nError: Port {args.port} may already be in use. Try: --port {args.port + 1}")
+        else:
+            print(f"\nMLflow exited with error code {e.returncode}")
+        sys.exit(e.returncode)
 
 
 def run_dashboard(args):
-    """Start Dash dashboard."""
+    """Start Dash dashboard with validation."""
     dashboard_path = _PROJECT_ROOT / "dashboard" / "app.py"
 
     if not dashboard_path.exists():
         print(f"Error: Dashboard not found at {dashboard_path}")
+        print(f"\nExpected project structure:")
+        print(f"  {_PROJECT_ROOT}/")
+        print(f"    dashboard/")
+        print(f"      app.py")
+        print(f"\nMake sure you cloned the full repository.")
         sys.exit(1)
+
+    # Check port availability
+    try:
+        from timeseries_forecasting.utils.startup_checks import check_port_available
+        ok, msg = check_port_available(args.port, args.host)
+        if not ok:
+            print(f"Error: {msg}")
+            sys.exit(1)
+    except ImportError:
+        pass
+
+    # Check if data files exist for the dashboard
+    dashboard_data = _PROJECT_ROOT / "dashboard" / "data"
+    if not dashboard_data.exists() or not any(dashboard_data.glob("*.csv")):
+        print(f"Warning: No data files found in {dashboard_data}")
+        print("Dashboard may not display data correctly.")
+        print("To generate data: python -m timeseries_forecasting preprocess ...")
 
     print(f"Starting Dashboard at http://{args.host}:{args.port}")
     print("Press Ctrl+C to stop")
@@ -192,7 +274,13 @@ def run_dashboard(args):
     except KeyboardInterrupt:
         print("\nDashboard stopped")
     except subprocess.CalledProcessError as e:
-        print(f"Dashboard exited with error code {e.returncode}")
+        if e.returncode == 1:
+            print(f"\nDashboard failed to start. Common issues:")
+            print(f"  - Port {args.port} already in use (try --port {args.port + 1})")
+            print(f"  - Missing dependencies (pip install dash dash-bootstrap-components)")
+            print(f"  - Data files missing in dashboard/data/")
+        else:
+            print(f"Dashboard exited with error code {e.returncode}")
         sys.exit(e.returncode)
 
 

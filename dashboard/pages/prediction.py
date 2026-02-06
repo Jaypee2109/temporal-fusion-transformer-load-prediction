@@ -59,7 +59,10 @@ def load_history(station_id: int) -> pd.DataFrame:
     return df
 
 
-HIST = {sid: load_history(sid) for sid in [1, 2, 3]}
+# Load data at module initialization (with fallback for missing files)
+HIST = {}
+for sid in [1, 2, 3]:
+    HIST[sid] = load_history(sid)
 
 
 

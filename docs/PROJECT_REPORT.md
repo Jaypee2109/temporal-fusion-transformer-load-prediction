@@ -607,10 +607,10 @@ The evaluation framework analyzes performance across multiple dimensions:
 #### Node Characteristics Explaining Performance
 
 | Node  | CV (variability) | Weekly ACF | Temp Correlation | Weather Dependence |
-|-------|------------------|------------|------------------|-------------------|
-| node1 | 28% (lowest)     | 0.915      | -0.215           | Weak              |
-| node2 | 34%              | 0.912      | -0.232           | Moderate          |
-| node3 | 36% (highest)    | 0.854      | -0.443           | Strong            |
+| ----- | ---------------- | ---------- | ---------------- | ------------------ |
+| node1 | 28% (lowest)     | 0.915      | -0.215           | Weak               |
+| node2 | 34%              | 0.912      | -0.232           | Moderate           |
+| node3 | 36% (highest)    | 0.854      | -0.443           | Strong             |
 
 **Key insight**: TFT excels on node3 because it can leverage the strong weather-consumption relationship (r=-0.44). Node1 has the strongest pure seasonality (ACF=0.915) but weak weather dependence, so TFT's covariate modeling provides less advantage there. This pattern is **inverted** for baseline models (see Section 8.5).
 
@@ -661,12 +661,13 @@ The evaluation framework analyzes performance across multiple dimensions:
 An interesting finding is that baseline models show the **opposite** performance pattern across nodes compared to TFT:
 
 | Node  | TFT MAPE | SARIMA MAPE | Why?                                    |
-|-------|----------|-------------|-----------------------------------------|
+| ----- | -------- | ----------- | --------------------------------------- |
 | node1 | 9.15%    | ~23%        | Strong seasonality → SARIMA competitive |
 | node2 | 8.26%    | ~26%        | Moderate patterns                       |
 | node3 | 8.24%    | ~28%        | Weather-dependent → baselines struggle  |
 
 **Explanation**:
+
 - **Baseline models (SARIMA, ETS)** can only capture seasonal patterns; they cannot use weather covariates
 - **Node1** has the strongest seasonality (ACF=0.915) and weakest weather dependence → baselines perform relatively well
 - **Node3** has weaker seasonality but strong weather dependence (r=-0.44) → baselines miss the temperature signal entirely, while TFT captures it
@@ -774,11 +775,12 @@ All commands are available via `python -m timeseries_forecasting <command>`.
 
 | Command      | Description                                      | Key Flags                                                                 |
 | ------------ | ------------------------------------------------ | ------------------------------------------------------------------------- |
-| `enrich`     | Add weather data and features to raw energy data | `--input`, `--output`                                                     |
-| `preprocess` | Validate, clean, and prepare raw data            | `--input`, `--output`, `--min-segment-hours`                              |
+| `enrich`     | Add weather data and features to raw energy data | `--energy`, `--weather`, `-o/--output`                                    |
+| `preprocess` | Validate, clean, and prepare raw data            | `<inputs>`, `-o/--output`, `--min-segment-hours`                          |
 | `train`      | Train a forecasting model                        | `--model {tft,arima,ets,rf,all}`, `--hidden-size`, `--learning-rate`      |
 | `evaluate`   | Re-evaluate a trained model                      | `--run-id`, `--calibrate-intervals`, `--target-coverage`, `--deduplicate` |
 | `serve`      | Start the FastAPI inference server               | `--run-id`, `--port`, `--host`                                            |
+| `dashboard`  | Start the Dash web dashboard                     | `--port` (default: 8050), `--host`, `--debug`                             |
 | `info`       | Show data or model information                   | `--data <path>` or `--run-id <id>`                                        |
 | `mlflow`     | Start MLflow UI                                  | `--port` (default: 5000)                                                  |
 
@@ -787,6 +789,7 @@ All commands are available via `python -m timeseries_forecasting <command>`.
 python -m timeseries_forecasting train --model tft --hidden-size 64 --learning-rate 0.001
 python -m timeseries_forecasting evaluate --run-id <ID> --calibrate-intervals --target-coverage 0.90
 python -m timeseries_forecasting serve --run-id <ID> --port 8000
+python -m timeseries_forecasting dashboard --port 8050
 python -m timeseries_forecasting info --run-id <ID>
 python -m timeseries_forecasting mlflow
 ```
@@ -894,12 +897,16 @@ src/timeseries_forecasting/
 ├── cli/
 │   ├── main.py           # CLI entry point
 │   ├── train.py          # Train command
+│   ├── _train_impl.py    # Training implementation
 │   ├── evaluate.py       # Evaluate command
 │   ├── serve.py          # Serve command
-│   └── info.py           # Info command
+│   ├── info.py           # Info command
+│   ├── enrich.py         # Enrich command
+│   └── preprocess.py     # Preprocess command
 │
 └── utils/
-    └── data_utils.py     # Data loading utilities
+    ├── data_utils.py     # Data loading utilities
+    └── startup_checks.py # Validation helpers
 ```
 
 ---
@@ -1044,7 +1051,7 @@ curl -X POST "http://localhost:8000/dashboard/simulate?series_id=node1_with_weat
 | Documentation files   | 5 Markdown files         |
 | Model implementations | 4 (TFT, RF, SARIMA, ETS) |
 | API endpoints         | 9                        |
-| CLI commands          | 7                        |
+| CLI commands          | 8                        |
 | Test coverage         | Manual/integration       |
 
 ### E. Technical Q&A

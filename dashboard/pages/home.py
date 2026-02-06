@@ -5,6 +5,11 @@ import dash
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
+from pathlib import Path
+
+# Resolve paths relative to this file for robustness
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DATA_DIR = REPO_ROOT / "dashboard" / "data"
 
 
 dash.register_page(__name__, path="/", name="Home")
@@ -281,12 +286,38 @@ def update_graph(selected_tab):
     :rtype: plotly.graph_objects.Figure
     """
     path_map = {
-        "trafo1": "./dashboard/data/kWh_per_hour_node1.csv",
-        "trafo2": "./dashboard/data/kWh_per_hour_node2.csv",
-        "trafo3": "./dashboard/data/kWh_per_hour_node3_clean.csv",
+        "trafo1": DATA_DIR / "kWh_per_hour_node1.csv",
+        "trafo2": DATA_DIR / "kWh_per_hour_node2.csv",
+        "trafo3": DATA_DIR / "kWh_per_hour_node3_clean.csv",
     }
 
-    df = pd.read_csv(path_map[selected_tab])
+    data_path = path_map[selected_tab]
+
+    # Handle missing data files gracefully
+    if not data_path.exists():
+        # Return empty figure with error message
+        fig = go.Figure()
+        fig.add_annotation(
+            text=f"Data file not found: {data_path.name}<br>Run preprocessing to generate data files.",
+            xref="paper", yref="paper",
+            x=0.5, y=0.5, showarrow=False,
+            font=dict(size=14, color="white"),
+        )
+        fig.update_layout(template="plotly_dark", height=500)
+        return fig
+
+    try:
+        df = pd.read_csv(data_path)
+    except Exception as e:
+        fig = go.Figure()
+        fig.add_annotation(
+            text=f"Error reading data: {e}",
+            xref="paper", yref="paper",
+            x=0.5, y=0.5, showarrow=False,
+            font=dict(size=14, color="red"),
+        )
+        fig.update_layout(template="plotly_dark", height=500)
+        return fig
 
     fig = px.line(
         df,

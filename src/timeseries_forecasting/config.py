@@ -7,6 +7,7 @@ Example:
 
 Environment variable names match the config variable names (e.g., TFT_HIDDEN_SIZE).
 """
+
 import os
 from pathlib import Path
 import pandas as pd
@@ -15,6 +16,7 @@ import pandas as pd
 # =============================================================================
 # Environment Variable Helpers
 # =============================================================================
+
 
 def _env_int(key: str, default: int) -> int:
     """Get integer from environment variable with fallback to default."""
@@ -42,7 +44,7 @@ def _env_bool(key: str, default: bool) -> bool:
     """Get boolean from environment variable with fallback to default."""
     val = os.getenv(key)
     if val is not None:
-        return val.lower() in ('true', '1', 'yes', 'on')
+        return val.lower() in ("true", "1", "yes", "on")
     return default
 
 
@@ -121,9 +123,15 @@ RF_N_ESTIMATORS = _env_int("RF_N_ESTIMATORS", 200)
 # fair_mode=True: excludes lag features for architecture comparison with TFT
 # fair_mode=False: uses lag features (standard practice, valid for rolling forecasts)
 RF_FAIR_MODE = _env_bool("RF_FAIR_MODE", True)  # Architecture comparison mode
-RF_USE_TEMPORAL_FEATURES = _env_bool("RF_USE_TEMPORAL_FEATURES", True)  # hour_of_day, day_of_year
-RF_USE_CALENDAR_FEATURES = _env_bool("RF_USE_CALENDAR_FEATURES", True)  # day_of_week, day_type
-RF_USE_WEATHER_FEATURES = _env_bool("RF_USE_WEATHER_FEATURES", True)  # temperature, cloud_cover, wind_speed, weather_code
+RF_USE_TEMPORAL_FEATURES = _env_bool(
+    "RF_USE_TEMPORAL_FEATURES", True
+)  # hour_of_day, day_of_year
+RF_USE_CALENDAR_FEATURES = _env_bool(
+    "RF_USE_CALENDAR_FEATURES", True
+)  # day_of_week, day_type
+RF_USE_WEATHER_FEATURES = _env_bool(
+    "RF_USE_WEATHER_FEATURES", True
+)  # temperature, cloud_cover, wind_speed, weather_code
 
 # =============================================================================
 # Temporal Fusion Transformer (TFT) Settings
@@ -131,8 +139,12 @@ RF_USE_WEATHER_FEATURES = _env_bool("RF_USE_WEATHER_FEATURES", True)  # temperat
 # All TFT settings can be overridden via environment variables:
 #   TFT_HIDDEN_SIZE=64 python -m timeseries_forecasting train --model tft
 
-TFT_MAX_ENCODER_LENGTH = _env_int("TFT_MAX_ENCODER_LENGTH", 24 * 14)  # 14 days of hourly history
-TFT_MAX_PREDICTION_LENGTH = _env_int("TFT_MAX_PREDICTION_LENGTH", FORECAST_HORIZON)  # Use same horizon as other models
+TFT_MAX_ENCODER_LENGTH = _env_int(
+    "TFT_MAX_ENCODER_LENGTH", 24 * 14
+)  # 14 days of hourly history
+TFT_MAX_PREDICTION_LENGTH = _env_int(
+    "TFT_MAX_PREDICTION_LENGTH", FORECAST_HORIZON
+)  # Use same horizon as other models
 TFT_HIDDEN_SIZE = _env_int("TFT_HIDDEN_SIZE", 32)
 TFT_ATTENTION_HEAD_SIZE = _env_int("TFT_ATTENTION_HEAD_SIZE", 4)
 TFT_DROPOUT = _env_float("TFT_DROPOUT", 0.1)
@@ -141,8 +153,12 @@ TFT_LEARNING_RATE = _env_float("TFT_LEARNING_RATE", 0.01)
 TFT_BATCH_SIZE = _env_int("TFT_BATCH_SIZE", 128)
 TFT_MAX_EPOCHS = _env_int("TFT_MAX_EPOCHS", 50)
 TFT_PATIENCE = _env_int("TFT_PATIENCE", 10)  # Early stopping patience
-TFT_USE_LAG_FEATURES = _env_bool("TFT_USE_LAG_FEATURES", False)  # Lags go to encoder only
-TFT_USE_FUTURE_WEATHER = _env_bool("TFT_USE_FUTURE_WEATHER", True)  # Weather forecasts in decoder
+TFT_USE_LAG_FEATURES = _env_bool(
+    "TFT_USE_LAG_FEATURES", False
+)  # Lags go to encoder only
+TFT_USE_FUTURE_WEATHER = _env_bool(
+    "TFT_USE_FUTURE_WEATHER", True
+)  # Weather forecasts in decoder
 
 # Combined dataset path (output from data_combine.py)
 COMBINED_DATA_PATH = PROJECT_ROOT / "dashboard" / "data" / "combined_all_nodes.csv"
